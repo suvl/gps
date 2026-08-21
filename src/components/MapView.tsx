@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { Map, Marker, AttributionControl, LngLatBounds, GeoJSONSource } from 'maplibre-gl';
 import type { Feature, LineString } from 'geojson';
 import 'maplibre-gl/dist/maplibre-gl.css';
@@ -29,9 +29,129 @@ export const MapView: React.FC<MapViewProps> = ({
 }) => {
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<Map | null>(null);
-  const markerRef = useRef<Marker | null>(null);
-  const markerElementRef = useRef<HTMLDivElement | null>(null);
+  
+  const carMarkerRef = useRef<Marker | null>(null);
+  const carMarkerElRef = useRef<HTMLDivElement | null>(null);
+
+  const startMarkerRef = useRef<Marker | null>(null);
+  const endMarkerRef = useRef<Marker | null>(null);
+
   const [mapLoaded, setMapLoaded] = useState(false);
+
+  // Helper to render or update Route Polyline & Waypoints
+  const renderRoute = useCallback(() => {
+    const map = mapRef.current;
+    if (!map || !map.isStyleLoaded()) return;
+
+    const sourceId = 'drive-route-source';
+    const layerId = 'drive-route-line';
+    const casingLayerId = 'drive-route-casing';
+
+    // 1. Remove existing route waypoint markers
+    if (startMarkerRef.current) {
+      startMarkerRef.current.remove();
+      startMarkerRef.current = null;
+    }
+    if (endMarkerRef.current) {
+      endMarkerRef.current.remove();
+      endMarkerRef.current = null;
+    }
+
+    // 2. Clear layer if no points
+    if (!selectedDrivePoints || selectedDrivePoints.length === 0) {
+      if (map.getLayer(layerId)) map.removeLayer(layerId);
+      if (map.getLayer(casingLayerId)) map.removeLayer(casingLayerId);
+      if (map.getSource(sourceId)) map.removeSource(sourceId);
+      return;
+    }
+
+    const coordinates = selectedDrivePoints.map((p) => [p.longitude, p.latitude]);
+
+    const geojsonData: Feature<LineString> = {
+      type: 'Feature',
+      properties: {},
+      geometry: {
+        type: 'LineString',
+        coordinates,
+      },
+    };
+
+    // 3. Update or Add Source & Layers
+    const existingSource = map.getSource(sourceId) as GeoJSONSource | undefined;
+    if (existingSource) {
+      existingSource.setData(geojsonData);
+    } else {
+      map.addSource(sourceId, {
+        type: 'geojson',
+        data: geojsonData,
+      });
+
+      // Outer glow / casing
+      map.addLayer({
+        id: casingLayerId,
+        type: 'line',
+        source: sourceId,
+        layout: {
+          'line-join': 'round',
+          'line-cap': 'round',
+        },
+        paint: {
+          'line-color': '#0f172a',
+          'line-width': 8,
+          'line-opacity': 0.8,
+        },
+      });
+
+      // Inner electric line
+      map.addLayer({
+        id: layerId,
+        type: 'line',
+        source: sourceId,
+        layout: {
+          'line-join': 'round',
+          'line-cap': 'round',
+        },
+        paint: {
+          'line-color': '#10b981',
+          'line-width': 5,
+          'line-opacity': 0.95,
+        },
+      });
+    }
+
+    // 4. Add Start (🟢 A) & Finish (🏁 B) markers
+    if (coordinates.length > 0) {
+      const startCoord = coordinates[0] as [number, number];
+      const endCoord = coordinates[coordinates.length - 1] as [number, number];
+
+      // Start Marker (Origin)
+      const startEl = document.createElement('div');
+      startEl.className = 'w-7 h-7 rounded-full bg-emerald-500 text-slate-950 font-black text-xs flex items-center justify-center border-2 border-white shadow-xl';
+      startEl.innerText = 'A';
+      startMarkerRef.current = new Marker({ element: startEl }).setLngLat(startCoord).addTo(map);
+
+      // End Marker (Destination)
+      if (coordinates.length > 1) {
+        const endEl = document.createElement('div');
+        endEl.className = 'w-7 h-7 rounded-full bg-cyan-500 text-slate-950 font-black text-xs flex items-center justify-center border-2 border-white shadow-xl';
+        endEl.innerText = 'B';
+        endMarkerRef.current = new Marker({ element: endEl }).setLngLat(endCoord).addTo(map);
+      }
+    }
+
+    // 5. Smoothly fit map bounds to the route
+    if (coordinates.length > 1) {
+      const bounds = coordinates.reduce(
+        (acc, coord) => acc.extend(coord as [number, number]),
+        new LngLatBounds(coordinates[0] as [number, number], coordinates[0] as [number, number])
+      );
+      map.fitBounds(bounds, {
+        padding: { top: 90, bottom: 120, left: 60, right: 60 },
+        maxZoom: 16,
+        duration: 1200,
+      });
+    }
+  }, [selectedDrivePoints]);
 
   // Initialize Map
   useEffect(() => {
@@ -44,8 +164,8 @@ export const MapView: React.FC<MapViewProps> = ({
     const map = new Map({
       container: mapContainerRef.current,
       style: (MAP_STYLES[mapStyleKey] || MAP_STYLES.dark).style,
-      center: hasCoords ? [initialLng, initialLat] : [2.3522, 48.8566],
-      zoom: hasCoords ? 16 : 13,
+      center: hasCoords ? [initialLng, initialLat] : [-0.334194, 39.465017],
+      zoom: hasCoords ? 16 : 14,
       pitch: pitch3D ? 55 : 0, // Defaults to 0 (2D)
       bearing: telemetry?.heading || 0,
       attributionControl: false,
@@ -55,6 +175,11 @@ export const MapView: React.FC<MapViewProps> = ({
 
     map.on('load', () => {
       setMapLoaded(true);
+    });
+
+    // Re-render route on style load/change
+    map.on('styledata', () => {
+      renderRoute();
     });
 
     mapRef.current = map;
@@ -81,15 +206,22 @@ export const MapView: React.FC<MapViewProps> = ({
     });
   }, [pitch3D]);
 
-  // Handle Vehicle Marker & Position Updates
+  // Update Route Polyline when selectedDrivePoints changes
+  useEffect(() => {
+    if (mapLoaded) {
+      renderRoute();
+    }
+  }, [selectedDrivePoints, mapLoaded, renderRoute]);
+
+  // Handle Vehicle Marker & Live Telemetry Updates
   useEffect(() => {
     if (!mapRef.current || !mapLoaded || !telemetry) return;
     if (telemetry.latitude === 0 && telemetry.longitude === 0) return;
 
     const lngLat: [number, number] = [telemetry.longitude, telemetry.latitude];
 
-    // Create marker DOM element if not exists
-    if (!markerRef.current) {
+    // Create car marker DOM element if not exists
+    if (!carMarkerRef.current) {
       const el = document.createElement('div');
       el.className = 'car-marker-container group cursor-pointer';
       el.onclick = () => onCarClick?.();
@@ -102,24 +234,24 @@ export const MapView: React.FC<MapViewProps> = ({
         .setLngLat(lngLat)
         .addTo(mapRef.current);
 
-      markerRef.current = marker;
-      markerElementRef.current = el;
+      carMarkerRef.current = marker;
+      carMarkerElRef.current = el;
     } else {
-      markerRef.current.setLngLat(lngLat);
+      carMarkerRef.current.setLngLat(lngLat);
     }
 
-    // Update Marker HTML styling with translated status
-    if (markerElementRef.current) {
+    // Update Car Marker HTML
+    if (carMarkerElRef.current) {
       const isDriving = telemetry.state === 'driving';
       const isCharging = telemetry.state === 'charging';
       const isAsleep = telemetry.state === 'asleep';
 
-      let glowColor = 'rgba(0, 240, 170, 0.4)';
-      let badgeBg = 'bg-emerald-400 text-slate-950';
+      let glowColor = 'rgba(16, 185, 129, 0.4)';
+      let badgeBg = 'bg-emerald-500 text-slate-950';
       let statusText = `${telemetry.speed} km/h`;
 
       if (isCharging) {
-        glowColor = 'rgba(0, 180, 216, 0.4)';
+        glowColor = 'rgba(6, 182, 212, 0.4)';
         badgeBg = 'bg-cyan-400 text-slate-950';
         statusText = `${telemetry.chargerPower} kW`;
       } else if (isAsleep) {
@@ -127,12 +259,12 @@ export const MapView: React.FC<MapViewProps> = ({
         badgeBg = 'bg-slate-700 text-slate-200';
         statusText = t.asleep;
       } else if (!isDriving) {
-        glowColor = 'rgba(255, 183, 3, 0.3)';
+        glowColor = 'rgba(245, 158, 11, 0.3)';
         badgeBg = 'bg-amber-400 text-slate-950';
         statusText = t.parked;
       }
 
-      markerElementRef.current.innerHTML = `
+      carMarkerElRef.current.innerHTML = `
         <div class="relative flex flex-col items-center justify-center transform -translate-x-1/2 -translate-y-1/2">
           <!-- Live pulse ring -->
           <div class="absolute w-14 h-14 rounded-full animate-ping opacity-30" style="background-color: ${glowColor};"></div>
@@ -165,8 +297,8 @@ export const MapView: React.FC<MapViewProps> = ({
       `;
     }
 
-    // Auto Follow Car
-    if (followCar) {
+    // Auto Follow Car (only if no historical route is currently selected)
+    if (followCar && (!selectedDrivePoints || selectedDrivePoints.length === 0)) {
       mapRef.current.easeTo({
         center: lngLat,
         bearing: telemetry.state === 'driving' ? telemetry.heading : mapRef.current.getBearing(),
@@ -174,83 +306,7 @@ export const MapView: React.FC<MapViewProps> = ({
         duration: 1000,
       });
     }
-  }, [telemetry, mapLoaded, followCar, t]);
-
-  // Handle Drive Route Polyline Layer
-  useEffect(() => {
-    if (!mapRef.current || !mapLoaded) return;
-    const map = mapRef.current;
-
-    const sourceId = 'drive-route-source';
-    const layerId = 'drive-route-line';
-    const casingLayerId = 'drive-route-casing';
-
-    if (!selectedDrivePoints || selectedDrivePoints.length === 0) {
-      if (map.getLayer(layerId)) map.removeLayer(layerId);
-      if (map.getLayer(casingLayerId)) map.removeLayer(casingLayerId);
-      if (map.getSource(sourceId)) map.removeSource(sourceId);
-      return;
-    }
-
-    const coordinates = selectedDrivePoints.map((p) => [p.longitude, p.latitude]);
-
-    const geojsonData: Feature<LineString> = {
-      type: 'Feature',
-      properties: {},
-      geometry: {
-        type: 'LineString',
-        coordinates,
-      },
-    };
-
-    if (map.getSource(sourceId)) {
-      (map.getSource(sourceId) as GeoJSONSource).setData(geojsonData);
-    } else {
-      map.addSource(sourceId, {
-        type: 'geojson',
-        data: geojsonData,
-      });
-
-      map.addLayer({
-        id: casingLayerId,
-        type: 'line',
-        source: sourceId,
-        layout: {
-          'line-join': 'round',
-          'line-cap': 'round',
-        },
-        paint: {
-          'line-color': '#000000',
-          'line-width': 8,
-          'line-opacity': 0.7,
-        },
-      });
-
-      map.addLayer({
-        id: layerId,
-        type: 'line',
-        source: sourceId,
-        layout: {
-          'line-join': 'round',
-          'line-cap': 'round',
-        },
-        paint: {
-          'line-color': '#00f0aa',
-          'line-width': 4,
-          'line-opacity': 0.9,
-        },
-      });
-    }
-
-    // Fit bounds to the route
-    if (coordinates.length > 1) {
-      const bounds = coordinates.reduce(
-        (acc, coord) => acc.extend(coord as [number, number]),
-        new LngLatBounds(coordinates[0] as [number, number], coordinates[0] as [number, number])
-      );
-      map.fitBounds(bounds, { padding: 80, duration: 1000 });
-    }
-  }, [selectedDrivePoints, mapLoaded]);
+  }, [telemetry, mapLoaded, followCar, selectedDrivePoints, t]);
 
   return <div ref={mapContainerRef} className="w-full h-full min-h-screen relative" />;
 };

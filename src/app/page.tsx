@@ -7,6 +7,7 @@ import { AuthModal } from '@/components/AuthModal';
 import { MapView } from '@/components/MapView';
 import { QuickControls } from '@/components/QuickControls';
 import { BottomSheet } from '@/components/BottomSheet';
+import { X, Route as RouteIcon } from 'lucide-react';
 
 export default function Home() {
   const [isAuthenticated, setIsAuthenticated] = useState<boolean | null>(null);
@@ -146,6 +147,7 @@ export default function Home() {
     if (selectedDriveId === driveId) {
       setSelectedDriveId(null);
       setSelectedDrivePoints(null);
+      setFollowCar(true);
       return;
     }
 
@@ -191,6 +193,8 @@ export default function Home() {
     }
   };
 
+  const selectedDrive = drives.find((d) => d.id === selectedDriveId);
+
   if (isAuthenticated === null) {
     return (
       <div className="flex h-screen w-screen items-center justify-center bg-[var(--bg-page)] text-emerald-500">
@@ -218,6 +222,32 @@ export default function Home() {
         t={t}
       />
 
+      {/* Selected Drive Floating Banner (Top Center) */}
+      {selectedDrive && (
+        <div className="absolute top-4 left-4 right-16 sm:right-auto sm:left-1/2 sm:-translate-x-1/2 z-30 bg-[var(--card-bg)] backdrop-blur-xl border border-emerald-500/50 shadow-2xl rounded-2xl px-4 py-2.5 flex items-center justify-between gap-3 max-w-md">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-xl bg-emerald-500/20 text-emerald-500 flex items-center justify-center flex-shrink-0">
+              <RouteIcon className="w-4 h-4" />
+            </div>
+            <div className="min-w-0 text-xs">
+              <div className="font-extrabold text-[var(--text-primary)] truncate">
+                {selectedDrive.distanceKm} km &bull; {selectedDrive.durationMin} {t.mins}
+              </div>
+              <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                {selectedDrive.startAddress} ➔ {selectedDrive.endAddress}
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={handleClearSelectedRoute}
+            className="p-1.5 rounded-xl hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-400 hover:text-red-400 flex-shrink-0 transition-colors"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
       {/* Floating Quick Controls on top-right */}
       {isAuthenticated && (
         <QuickControls
@@ -225,7 +255,10 @@ export default function Home() {
           onToggleFollowCar={() => setFollowCar((prev) => !prev)}
           pitch3D={pitch3D}
           onTogglePitch3D={() => setPitch3D((prev) => !prev)}
-          onRecenter={() => setFollowCar(true)}
+          onRecenter={() => {
+            handleClearSelectedRoute();
+            setFollowCar(true);
+          }}
           mapStyleKey={mapStyleKey}
           onCycleMapStyle={handleCycleMapStyle}
           hasSelectedRoute={!!selectedDrivePoints}
