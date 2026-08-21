@@ -33,7 +33,6 @@ export function getClientIp(req: NextRequest): string {
 export function getFailedAttempts(ip: string): number {
   const record = failedAttemptsMap.get(ip);
   if (!record) return 0;
-  // If last attempt was more than 15 minutes ago, reset
   if (Date.now() - record.lastAttempt > 15 * 60 * 1000) {
     failedAttemptsMap.delete(ip);
     return 0;
@@ -55,22 +54,24 @@ export function resetFailedAttempts(ip: string): void {
   failedAttemptsMap.delete(ip);
 }
 
+// Accepts any PIN of length >= 4 (supports 4, 5, 6, 8+ digits)
 export function getConfiguredPins(): string[] {
   const raw = process.env.APP_PINS || '123456';
   return raw
     .split(',')
     .map((p) => p.trim())
-    .filter((p) => p.length === 6 && /^\d+$/.test(p));
+    .filter((p) => p.length >= 4 && /^\d+$/.test(p));
 }
 
 export function isValidPin(pin: string): boolean {
-  if (!pin || pin.length !== 6) return false;
+  if (!pin || pin.length < 4) return false;
   const pins = getConfiguredPins();
   return pins.includes(pin);
 }
 
 export async function createSessionToken(pin: string): Promise<string> {
-  return await new SignJWT({ pinMasked: `${pin.slice(0, 2)}****` })
+  const maskLength = Math.max(2, pin.length - 2);
+  return await new SignJWT({ pinMasked: `${pin.slice(0, 2)}${'*'.repeat(maskLength)}` })
     .setProtectedHeader({ alg: 'HS256' })
     .setIssuedAt()
     .setExpirationTime('30d')
