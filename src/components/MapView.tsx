@@ -44,6 +44,10 @@ export const MapView: React.FC<MapViewProps> = ({
 
   const [mapLoaded, setMapLoaded] = useState(false);
 
+  // Store telemetry in a ref for zoom-based marker updates
+  const telemetryRef = useRef<CarTelemetry | null>(telemetry);
+  telemetryRef.current = telemetry;
+
   // Function to project GPS coordinates onto the SVG canvas
   const updateSvgPath = useCallback(() => {
     const map = mapRef.current;
@@ -57,7 +61,6 @@ export const MapView: React.FC<MapViewProps> = ({
     let d = '';
     for (let i = 0; i < coords.length; i++) {
       const p = map.project(coords[i]);
-      // Avoid NaN or extreme values
       if (!isNaN(p.x) && !isNaN(p.y)) {
         d += (i === 0 ? 'M' : 'L') + (Math.round(p.x * 10) / 10) + ',' + (Math.round(p.y * 10) / 10) + ' ';
       }
@@ -148,6 +151,103 @@ export const MapView: React.FC<MapViewProps> = ({
     }
   }, [selectedDrivePoints, updateSvgPath]);
 
+  // Helper to render responsive vehicle marker (detailed car vs glowing blue dot)
+  const renderCarMarker = useCallback(() => {
+    const map = mapRef.current;
+    const telem = telemetryRef.current;
+    const el = carMarkerElRef.current;
+    if (!map || !telem || !el) return;
+
+    const zoom = map.getZoom();
+    const isDriving = telem.state === 'driving';
+    const isCharging = telem.state === 'charging';
+    const isAsleep = telem.state === 'asleep';
+
+    // When zoomed out (zoom < 13): Replace with a precise single Blue Dot
+    if (zoom < 13) {
+      const dotPulseColor = isCharging ? 'bg-cyan-400' : isDriving ? 'bg-emerald-400' : 'bg-blue-500';
+      const dotCoreColor = isCharging ? 'bg-cyan-500' : isDriving ? 'bg-emerald-500' : 'bg-blue-600';
+
+      el.innerHTML = `
+        <div class="relative flex items-center justify-center transform -translate-x-1/2 -translate-y-1/2 pointer-events-auto cursor-pointer group">
+          <!-- Live pulsing radar wave -->
+          <div class="absolute w-8 h-8 rounded-full ${dotPulseColor} opacity-40 animate-ping pointer-events-none"></div>
+          
+          <!-- Outer glowing ring -->
+          <div class="w-5 h-5 rounded-full bg-blue-500/25 border border-white/60 flex items-center justify-center shadow-lg backdrop-blur-sm transition-transform duration-200 group-hover:scale-125">
+            <!-- Center location dot -->
+            <div class="w-2.5 h-2.5 rounded-full ${dotCoreColor} border border-white shadow-md"></div>
+          </div>
+          
+          <!-- Heading direction indicator pointer (if moving) -->
+          ${
+            isDriving
+              ? `
+              <div class="absolute -top-3 flex flex-col items-center" style="transform: rotate(${telem.heading || 0}deg) translateY(-8px);">
+                <div class="w-0 h-0 border-l-[4px] border-l-transparent border-r-[4px] border-r-transparent border-b-[6px] border-b-emerald-400"></div>
+              </div>`
+              : ''
+          }
+        </div>
+      `;
+      return;
+    }
+
+    // When zoomed in (zoom >= 13): Render full detailed vehicle representation scaled proportionally
+    // Scale from 0.65 at zoom 13 up to 1.0 at zoom 16+
+    const scale = Math.max(0.65, Math.min(1.0, 0.65 + (zoom - 13) * 0.12));
+
+    let glowColor = 'rgba(16, 185, 129, 0.4)';
+    let badgeBg = 'bg-emerald-500 text-slate-950';
+    let statusText = `${telem.speed || 0} km/h`;
+
+    if (isCharging) {
+      glowColor = 'rgba(6, 182, 212, 0.4)';
+      badgeBg = 'bg-cyan-400 text-slate-950';
+      statusText = `${telem.chargerPower || 0} kW`;
+    } else if (isAsleep) {
+      glowColor = 'rgba(100, 116, 139, 0.3)';
+      badgeBg = 'bg-slate-700 text-slate-200';
+      statusText = t.asleep;
+    } else if (!isDriving) {
+      glowColor = 'rgba(245, 158, 11, 0.3)';
+      badgeBg = 'bg-amber-400 text-slate-950';
+      statusText = t.parked;
+    }
+
+    el.innerHTML = `
+      <div class="relative flex flex-col items-center justify-center transform -translate-x-1/2 -translate-y-1/2" style="transform: translate(-50%, -50%) scale(${scale});">
+        <!-- Live pulse ring -->
+        <div class="absolute w-14 h-14 rounded-full animate-ping opacity-30 pointer-events-none" style="background-color: ${glowColor};"></div>
+        
+        <!-- Heading direction indicator -->
+        <div class="w-12 h-12 rounded-full flex items-center justify-center relative shadow-2xl transition-transform duration-300" style="transform: rotate(${telem.heading || 0}deg);">
+          <!-- Car body representation -->
+          <div class="w-8 h-12 bg-slate-900 border-2 border-slate-300/80 rounded-xl shadow-lg flex flex-col items-center justify-between p-1 relative overflow-hidden">
+            <div class="w-5 h-2 bg-slate-700/80 rounded-t-md"></div>
+            <!-- Windshield -->
+            <div class="w-6 h-3 bg-cyan-400/70 rounded-sm"></div>
+            <!-- Roof -->
+            <div class="w-5 h-2 bg-slate-800 rounded-sm"></div>
+            <!-- Rear windshield -->
+            <div class="w-6 h-2 bg-cyan-400/50 rounded-b-sm"></div>
+            <!-- Headlights -->
+            <div class="absolute -top-1 left-1 w-1.5 h-1.5 bg-yellow-200 rounded-full blur-[1px]"></div>
+            <div class="absolute -top-1 right-1 w-1.5 h-1.5 bg-yellow-200 rounded-full blur-[1px]"></div>
+          </div>
+          
+          <!-- Heading Pointer Arrow -->
+          <div class="absolute -top-3 w-0 h-0 border-l-[6px] border-l-transparent border-r-[6px] border-r-transparent border-b-[8px] border-b-emerald-400"></div>
+        </div>
+
+        <!-- Speed / Status Floating Badge -->
+        <div class="mt-1 px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${badgeBg} shadow-md whitespace-nowrap">
+          ${statusText}
+        </div>
+      </div>
+    `;
+  }, [t]);
+
   // Initialize Map
   useEffect(() => {
     if (!mapContainerRef.current) return;
@@ -171,11 +271,15 @@ export const MapView: React.FC<MapViewProps> = ({
     map.on('load', () => {
       setMapLoaded(true);
       updateSvgPath();
+      renderCarMarker();
     });
 
-    // Sync SVG path with map movement
+    // Sync SVG path and zoom-dependent car marker with map movement
     map.on('move', updateSvgPath);
-    map.on('zoom', updateSvgPath);
+    map.on('zoom', () => {
+      updateSvgPath();
+      renderCarMarker();
+    });
     map.on('rotate', updateSvgPath);
     map.on('pitch', updateSvgPath);
     map.on('resize', updateSvgPath);
@@ -231,62 +335,7 @@ export const MapView: React.FC<MapViewProps> = ({
       carMarkerRef.current.setLngLat(lngLat);
     }
 
-    // Update Car Marker HTML
-    if (carMarkerElRef.current) {
-      const isDriving = telemetry.state === 'driving';
-      const isCharging = telemetry.state === 'charging';
-      const isAsleep = telemetry.state === 'asleep';
-
-      let glowColor = 'rgba(16, 185, 129, 0.4)';
-      let badgeBg = 'bg-emerald-500 text-slate-950';
-      let statusText = `${telemetry.speed || 0} km/h`;
-
-      if (isCharging) {
-        glowColor = 'rgba(6, 182, 212, 0.4)';
-        badgeBg = 'bg-cyan-400 text-slate-950';
-        statusText = `${telemetry.chargerPower || 0} kW`;
-      } else if (isAsleep) {
-        glowColor = 'rgba(100, 116, 139, 0.3)';
-        badgeBg = 'bg-slate-700 text-slate-200';
-        statusText = t.asleep;
-      } else if (!isDriving) {
-        glowColor = 'rgba(245, 158, 11, 0.3)';
-        badgeBg = 'bg-amber-400 text-slate-950';
-        statusText = t.parked;
-      }
-
-      carMarkerElRef.current.innerHTML = `
-        <div class="relative flex flex-col items-center justify-center transform -translate-x-1/2 -translate-y-1/2">
-          <!-- Live pulse ring -->
-          <div class="absolute w-14 h-14 rounded-full animate-ping opacity-30 pointer-events-none" style="background-color: ${glowColor};"></div>
-          
-          <!-- Heading direction indicator -->
-          <div class="w-12 h-12 rounded-full flex items-center justify-center relative shadow-2xl transition-transform duration-300" style="transform: rotate(${telemetry.heading || 0}deg);">
-            <!-- Car body representation -->
-            <div class="w-8 h-12 bg-slate-900 border-2 border-slate-300/80 rounded-xl shadow-lg flex flex-col items-center justify-between p-1 relative overflow-hidden">
-              <div class="w-5 h-2 bg-slate-700/80 rounded-t-md"></div>
-              <!-- Windshield -->
-              <div class="w-6 h-3 bg-cyan-400/70 rounded-sm"></div>
-              <!-- Roof -->
-              <div class="w-5 h-2 bg-slate-800 rounded-sm"></div>
-              <!-- Rear windshield -->
-              <div class="w-6 h-2 bg-cyan-400/50 rounded-b-sm"></div>
-              <!-- Headlights -->
-              <div class="absolute -top-1 left-1 w-1.5 h-1.5 bg-yellow-200 rounded-full blur-[1px]"></div>
-              <div class="absolute -top-1 right-1 w-1.5 h-1.5 bg-yellow-200 rounded-full blur-[1px]"></div>
-            </div>
-            
-            <!-- Heading Pointer Arrow -->
-            <div class="absolute -top-3 w-0 h-0 border-l-[6px] border-l-transparent border-r-[6px] border-r-transparent border-b-[8px] border-b-emerald-400"></div>
-          </div>
-
-          <!-- Speed / Status Floating Badge -->
-          <div class="mt-1 px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${badgeBg} shadow-md whitespace-nowrap">
-            ${statusText}
-          </div>
-        </div>
-      `;
-    }
+    renderCarMarker();
 
     // Auto Follow Car (only if no historical route is currently selected)
     if (followCar && (!selectedDrivePoints || selectedDrivePoints.length === 0)) {
@@ -297,7 +346,7 @@ export const MapView: React.FC<MapViewProps> = ({
         duration: 1000,
       });
     }
-  }, [telemetry, mapLoaded, followCar, selectedDrivePoints, onCarClick, t]);
+  }, [telemetry, mapLoaded, followCar, selectedDrivePoints, onCarClick, renderCarMarker]);
 
   return (
     <div className="relative w-full h-full min-h-screen">
