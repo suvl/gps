@@ -1,0 +1,47 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --background: #0c0f17;
+    --foreground: #f8fafc;
+  }
+
+  body {
+    color: var(--foreground);
+    background: var(--background);
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+    overflow: hidden;
+    touch-action: pan-x pan-y;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+/* Custom scrollbars */
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, 0.4);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(100, 116, 139, 0.7);
+}
+
+@theme {
+  --color-electro-bg: #0c0f17;
+  --color-electro-card: #151b28;
+  --color-electro-card-border: #222b3e;
+  --color-electro-accent: #00f0aa;
+  --color-electro-accent-glow: rgba(0, 240, 170, 0.25);
+  --color-electro-blue: #00b4d8;
+  --color-electro-warn: #ffb703;
+  --color-electro-danger: #ff4d4f;
+  --color-electro-text-muted: #8e9aa8;
+}

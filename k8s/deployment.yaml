@@ -1,0 +1,107 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: car-tracker
+  namespace: default
+  labels:
+    app: car-tracker
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: car-tracker
+  template:
+    metadata:
+      labels:
+        app: car-tracker
+    spec:
+      containers:
+      - name: car-tracker
+        image: car-tracker:latest
+        imagePullPolicy: IfNotPresent
+        ports:
+        - containerPort: 3000
+          name: http
+        env:
+        # App Security & PIN configuration
+        - name: APP_PINS
+          valueFrom:
+            secretKeyRef:
+              name: car-tracker-secret
+              key: APP_PINS
+        - name: SESSION_SECRET
+          valueFrom:
+            secretKeyRef:
+              name: car-tracker-secret
+              key: SESSION_SECRET
+        - name: CF_TURNSTILE_SECRET_KEY
+          valueFrom:
+            secretKeyRef:
+              name: car-tracker-secret
+              key: CF_TURNSTILE_SECRET_KEY
+              optional: true
+        - name: NEXT_PUBLIC_CF_TURNSTILE_SITE_KEY
+          valueFrom:
+            secretKeyRef:
+              name: car-tracker-secret
+              key: NEXT_PUBLIC_CF_TURNSTILE_SITE_KEY
+              optional: true
+
+        # PostgreSQL connection (reuses existing postgres-secret from default namespace)
+        - name: DATABASE_HOST
+          value: "postgresql.default.svc.cluster.local"
+        - name: DATABASE_PORT
+          value: "5432"
+        - name: DATABASE_NAME
+          valueFrom:
+            secretKeyRef:
+              name: postgres-secret
+              key: POSTGRES_DB
+        - name: DATABASE_USER
+          valueFrom:
+            secretKeyRef:
+              name: postgres-secret
+              key: POSTGRES_USER
+        - name: DATABASE_PASS
+          valueFrom:
+            secretKeyRef:
+              name: postgres-secret
+              key: POSTGRES_PASSWORD
+
+        # MQTT broker connection (reuses existing teslamate-secret from default namespace)
+        - name: MQTT_HOST
+          value: "mqtt.default.svc.cluster.local"
+        - name: MQTT_PORT
+          value: "1883"
+        - name: MQTT_USERNAME
+          valueFrom:
+            secretKeyRef:
+              name: teslamate-secret
+              key: MQTT_USERNAME
+        - name: MQTT_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: teslamate-secret
+              key: MQTT_PASSWORD
+        - name: MQTT_TOPIC_PREFIX
+          value: "teslamate"
+
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            cpu: 500m
+            memory: 256Mi
+        livenessProbe:
+          httpGet:
+            path: /api/auth/check
+            port: 3000
+          initialDelaySeconds: 15
+          periodSeconds: 20
+        readinessProbe:
+          httpGet:
+            path: /api/auth/check
+            port: 3000
+          initialDelaySeconds: 5
+          periodSeconds: 10

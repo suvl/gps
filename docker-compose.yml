@@ -1,0 +1,22 @@
+services:
+  car-tracker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: car-tracker
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      - APP_PINS=123456
+      - SESSION_SECRET=change-this-secret-in-production-123456
+      - DATABASE_HOST=postgresql
+      - DATABASE_PORT=5432
+      - DATABASE_NAME=teslamate
+      - DATABASE_USER=teslamate
+      - DATABASE_PASS=c5rWsmhkPssetv3VsMB3Ynaex4VUx5JGv8gknd+j3EM=
+      - MQTT_HOST=mqtt
+      - MQTT_PORT=1883
+      - MQTT_USERNAME=mqtt
+      - MQTT_PASSWORD=Pa$$w0rd
+      - MQTT_TOPIC_PREFIX=teslamate
