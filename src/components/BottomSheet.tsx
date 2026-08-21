@@ -255,44 +255,50 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
 
       {/* Tabs Navigation (Visible in Half & Full mode) */}
       {sheetState !== 'collapsed' && (
-        <div className="flex items-center justify-around px-5 py-2 border-b border-[var(--card-border)] flex-shrink-0">
+        <div className="flex items-center justify-around px-3 sm:px-5 py-2 border-b border-[var(--card-border)] flex-shrink-0 gap-1.5">
           <button
             type="button"
             onClick={() => handleTabChange('live')}
-            className={`flex items-center gap-1.5 py-1.5 px-3.5 rounded-2xl text-xs font-bold transition-all ${
+            className={`flex items-center justify-center gap-1 sm:gap-1.5 py-1.5 px-2.5 sm:px-3.5 rounded-2xl text-[11px] sm:text-xs font-bold transition-all whitespace-nowrap flex-1 max-w-[130px] ${
               activeTab === 'live'
                 ? 'bg-emerald-500/15 text-emerald-500 dark:text-emerald-400 border border-emerald-500/30'
                 : 'text-slate-500 dark:text-slate-400 hover:text-[var(--text-primary)]'
             }`}
           >
-            <Activity className="w-4 h-4" />
-            <span>{t.cockpit}</span>
+            <Activity className="w-3.5 h-3.5 sm:w-4 sm:h-4 flex-shrink-0" />
+            <span className="truncate">{t.cockpit}</span>
           </button>
 
           <button
             type="button"
             onClick={() => handleTabChange('drives')}
-            className={`flex items-center gap-1.5 py-1.5 px-3.5 rounded-2xl text-xs font-bold transition-all ${
+            className={`flex items-center justify-center gap-1 sm:gap-1.5 py-1.5 px-2.5 sm:px-3.5 rounded-2xl text-[11px] sm:text-xs font-bold transition-all whitespace-nowrap flex-1 max-w-[140px] ${
               activeTab === 'drives'
                 ? 'bg-emerald-500/15 text-emerald-500 dark:text-emerald-400 border border-emerald-500/30'
                 : 'text-slate-500 dark:text-slate-400 hover:text-[var(--text-primary)]'
             }`}
           >
-            <Route className="w-4 h-4" />
-            <span>{t.drives} ({drives.length})</span>
+            <Route className="w-3.5 h-3.5 sm:w-4 sm:h-4 flex-shrink-0" />
+            <span className="truncate">{t.drives}</span>
+            {drives.length > 0 && (
+              <span className="text-[10px] opacity-75 font-semibold">({drives.length})</span>
+            )}
           </button>
 
           <button
             type="button"
             onClick={() => handleTabChange('charges')}
-            className={`flex items-center gap-1.5 py-1.5 px-3.5 rounded-2xl text-xs font-bold transition-all ${
+            className={`flex items-center justify-center gap-1 sm:gap-1.5 py-1.5 px-2.5 sm:px-3.5 rounded-2xl text-[11px] sm:text-xs font-bold transition-all whitespace-nowrap flex-1 max-w-[140px] ${
               activeTab === 'charges'
                 ? 'bg-emerald-500/15 text-emerald-500 dark:text-emerald-400 border border-emerald-500/30'
                 : 'text-slate-500 dark:text-slate-400 hover:text-[var(--text-primary)]'
             }`}
           >
-            <Zap className="w-4 h-4" />
-            <span>{t.charges} ({charges.length})</span>
+            <Zap className="w-3.5 h-3.5 sm:w-4 sm:h-4 flex-shrink-0" />
+            <span className="truncate">{t.charges}</span>
+            {charges.length > 0 && (
+              <span className="text-[10px] opacity-75 font-semibold">({charges.length})</span>
+            )}
           </button>
         </div>
       )}
