@@ -5,6 +5,7 @@ import { Map, Marker, AttributionControl, LngLatBounds, GeoJSONSource } from 'ma
 import type { Feature, LineString } from 'geojson';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { CarTelemetry, DriveRoutePoint } from '@/lib/types';
+import { Translations } from '@/lib/i18n';
 import { MAP_STYLES } from '@/styles/map-styles';
 
 interface MapViewProps {
@@ -14,6 +15,7 @@ interface MapViewProps {
   followCar: boolean;
   pitch3D: boolean;
   onCarClick?: () => void;
+  t: Translations;
 }
 
 export const MapView: React.FC<MapViewProps> = ({
@@ -23,6 +25,7 @@ export const MapView: React.FC<MapViewProps> = ({
   followCar,
   pitch3D,
   onCarClick,
+  t,
 }) => {
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<Map | null>(null);
@@ -43,7 +46,7 @@ export const MapView: React.FC<MapViewProps> = ({
       style: (MAP_STYLES[mapStyleKey] || MAP_STYLES.dark).style,
       center: hasCoords ? [initialLng, initialLat] : [2.3522, 48.8566],
       zoom: hasCoords ? 16 : 13,
-      pitch: pitch3D ? 55 : 0,
+      pitch: pitch3D ? 55 : 0, // Defaults to 0 (2D)
       bearing: telemetry?.heading || 0,
       attributionControl: false,
     });
@@ -105,7 +108,7 @@ export const MapView: React.FC<MapViewProps> = ({
       markerRef.current.setLngLat(lngLat);
     }
 
-    // Update Marker HTML styling
+    // Update Marker HTML styling with translated status
     if (markerElementRef.current) {
       const isDriving = telemetry.state === 'driving';
       const isCharging = telemetry.state === 'charging';
@@ -121,12 +124,12 @@ export const MapView: React.FC<MapViewProps> = ({
         statusText = `${telemetry.chargerPower} kW`;
       } else if (isAsleep) {
         glowColor = 'rgba(100, 116, 139, 0.3)';
-        badgeBg = 'bg-slate-700 text-slate-300';
-        statusText = 'Asleep';
+        badgeBg = 'bg-slate-700 text-slate-200';
+        statusText = t.asleep;
       } else if (!isDriving) {
         glowColor = 'rgba(255, 183, 3, 0.3)';
         badgeBg = 'bg-amber-400 text-slate-950';
-        statusText = 'Parked';
+        statusText = t.parked;
       }
 
       markerElementRef.current.innerHTML = `
@@ -171,7 +174,7 @@ export const MapView: React.FC<MapViewProps> = ({
         duration: 1000,
       });
     }
-  }, [telemetry, mapLoaded, followCar]);
+  }, [telemetry, mapLoaded, followCar, t]);
 
   // Handle Drive Route Polyline Layer
   useEffect(() => {

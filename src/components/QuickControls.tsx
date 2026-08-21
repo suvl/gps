@@ -7,8 +7,13 @@ import {
   Compass, 
   LocateFixed, 
   LogOut, 
-  X 
+  X,
+  Languages,
+  Sun,
+  Moon,
+  Globe
 } from 'lucide-react';
+import { Language, Translations } from '@/lib/i18n';
 
 interface QuickControlsProps {
   followCar: boolean;
@@ -21,6 +26,9 @@ interface QuickControlsProps {
   hasSelectedRoute: boolean;
   onClearSelectedRoute: () => void;
   onLogout: () => void;
+  lang: Language;
+  onToggleLanguage: () => void;
+  t: Translations;
 }
 
 export const QuickControls: React.FC<QuickControlsProps> = ({
@@ -34,6 +42,9 @@ export const QuickControls: React.FC<QuickControlsProps> = ({
   hasSelectedRoute,
   onClearSelectedRoute,
   onLogout,
+  lang,
+  onToggleLanguage,
+  t,
 }) => {
   return (
     <div className="absolute top-4 right-4 z-30 flex flex-col gap-2.5 items-end">
@@ -42,67 +53,78 @@ export const QuickControls: React.FC<QuickControlsProps> = ({
         <button
           type="button"
           onClick={onClearSelectedRoute}
-          className="flex items-center gap-1.5 px-3 py-2 rounded-2xl bg-electro-card/90 backdrop-blur-md border border-electro-cardBorder text-xs font-semibold text-electro-accent shadow-xl hover:bg-electro-card active:scale-95 transition-all"
+          className="flex items-center gap-1.5 px-3 py-2 rounded-2xl bg-[var(--card-bg)] backdrop-blur-md border border-[var(--card-border)] text-xs font-semibold text-emerald-500 shadow-xl hover:bg-emerald-500/10 active:scale-95 transition-all"
         >
           <X className="w-3.5 h-3.5" />
-          <span>Exit Route</span>
+          <span>{t.exitRoute}</span>
         </button>
       )}
+
+      {/* Language Switcher (PT / EN) */}
+      <button
+        type="button"
+        title={`${t.language}: ${lang.toUpperCase()}`}
+        onClick={onToggleLanguage}
+        className="h-10 px-3 rounded-2xl bg-[var(--card-bg)] hover:bg-[var(--card-sub)] active:scale-95 backdrop-blur-md border border-[var(--card-border)] text-xs font-black text-[var(--text-primary)] flex items-center gap-1.5 shadow-xl transition-all"
+      >
+        <Languages className="w-4 h-4 text-emerald-500" />
+        <span>{lang === 'pt' ? 'PT' : 'EN'}</span>
+      </button>
 
       {/* Follow Vehicle Mode Toggle */}
       <button
         type="button"
-        title="Follow Car"
+        title={t.followCar}
         onClick={onToggleFollowCar}
-        className={`w-11 h-11 rounded-2xl flex items-center justify-center backdrop-blur-md border shadow-xl transition-all active:scale-95 ${
+        className={`w-10 h-10 rounded-2xl flex items-center justify-center backdrop-blur-md border shadow-xl transition-all active:scale-95 ${
           followCar
-            ? 'bg-electro-accent text-slate-950 border-electro-accent shadow-electro-accent/30 font-bold'
-            : 'bg-electro-card/85 text-slate-300 border-electro-cardBorder hover:text-white'
+            ? 'bg-emerald-500 text-slate-950 border-emerald-500 shadow-emerald-500/30 font-bold'
+            : 'bg-[var(--card-bg)] text-slate-600 dark:text-slate-300 border-[var(--card-border)] hover:text-emerald-500'
         }`}
       >
-        <Navigation className={`w-5 h-5 ${followCar ? 'fill-current' : ''}`} />
+        <Navigation className={`w-4 h-4 ${followCar ? 'fill-current' : ''}`} />
       </button>
 
       {/* Recenter */}
       <button
         type="button"
-        title="Recenter"
+        title={t.recenter}
         onClick={onRecenter}
-        className="w-11 h-11 rounded-2xl bg-electro-card/85 hover:bg-electro-card active:scale-95 backdrop-blur-md border border-electro-cardBorder text-slate-300 hover:text-white flex items-center justify-center shadow-xl transition-all"
+        className="w-10 h-10 rounded-2xl bg-[var(--card-bg)] hover:bg-[var(--card-sub)] active:scale-95 backdrop-blur-md border border-[var(--card-border)] text-slate-600 dark:text-slate-300 hover:text-[var(--text-primary)] flex items-center justify-center shadow-xl transition-all"
       >
-        <LocateFixed className="w-5 h-5" />
+        <LocateFixed className="w-4 h-4" />
       </button>
 
-      {/* 3D Tilt Toggle */}
+      {/* 2D / 3D Toggle (Defaults to 2D) */}
       <button
         type="button"
-        title="Toggle 3D View"
+        title={t.toggle3d}
         onClick={onTogglePitch3D}
-        className={`w-11 h-11 rounded-2xl flex items-center justify-center backdrop-blur-md border shadow-xl transition-all active:scale-95 ${
+        className={`w-10 h-10 rounded-2xl flex items-center justify-center backdrop-blur-md border shadow-xl transition-all active:scale-95 ${
           pitch3D
-            ? 'bg-electro-accent/20 border-electro-accent text-electro-accent font-black'
-            : 'bg-electro-card/85 text-slate-300 border-electro-cardBorder hover:text-white'
+            ? 'bg-emerald-500/20 border-emerald-500 text-emerald-500 font-black'
+            : 'bg-[var(--card-bg)] text-slate-600 dark:text-slate-300 border-[var(--card-border)] hover:text-[var(--text-primary)]'
         }`}
       >
-        <Compass className={`w-5 h-5 ${pitch3D ? 'rotate-45 text-electro-accent' : ''} transition-transform`} />
+        <span className="text-xs font-black">{pitch3D ? '3D' : '2D'}</span>
       </button>
 
-      {/* Map Style Switcher */}
+      {/* Map Style & Theme Switcher */}
       <button
         type="button"
-        title={`Map Style: ${mapStyleKey}`}
+        title={`${t.mapStyle}: ${mapStyleKey}`}
         onClick={onCycleMapStyle}
-        className="w-11 h-11 rounded-2xl bg-electro-card/85 hover:bg-electro-card active:scale-95 backdrop-blur-md border border-electro-cardBorder text-slate-300 hover:text-white flex items-center justify-center shadow-xl transition-all"
+        className="w-10 h-10 rounded-2xl bg-[var(--card-bg)] hover:bg-[var(--card-sub)] active:scale-95 backdrop-blur-md border border-[var(--card-border)] text-slate-600 dark:text-slate-300 hover:text-[var(--text-primary)] flex items-center justify-center shadow-xl transition-all"
       >
-        <Layers className="w-5 h-5" />
+        <Layers className="w-4 h-4" />
       </button>
 
       {/* Lock / Logout */}
       <button
         type="button"
-        title="Lock & Logout"
+        title={t.logout}
         onClick={onLogout}
-        className="w-11 h-11 rounded-2xl bg-slate-900/80 hover:bg-red-950/80 active:scale-95 backdrop-blur-md border border-slate-700/60 hover:border-red-600/60 text-slate-400 hover:text-red-400 flex items-center justify-center shadow-xl transition-all mt-2"
+        className="w-10 h-10 rounded-2xl bg-[var(--card-bg)] hover:bg-red-500/20 active:scale-95 backdrop-blur-md border border-[var(--card-border)] hover:border-red-500/50 text-slate-500 hover:text-red-500 flex items-center justify-center shadow-xl transition-all mt-1"
       >
         <LogOut className="w-4 h-4" />
       </button>

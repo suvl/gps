@@ -1,14 +1,16 @@
 'use client';
 
 import React from 'react';
-import { Route, Clock, Zap, MapPin, ChevronRight, Gauge } from 'lucide-react';
+import { Route, Clock, Zap, ChevronRight, Gauge } from 'lucide-react';
 import { DriveSummary } from '@/lib/types';
+import { Translations } from '@/lib/i18n';
 
 interface DrivesListProps {
   drives: DriveSummary[];
   loading: boolean;
   selectedDriveId: number | null;
   onSelectDrive: (driveId: number) => void;
+  t: Translations;
 }
 
 export const DrivesList: React.FC<DrivesListProps> = ({
@@ -16,12 +18,13 @@ export const DrivesList: React.FC<DrivesListProps> = ({
   loading,
   selectedDriveId,
   onSelectDrive,
+  t,
 }) => {
   if (loading) {
     return (
       <div className="space-y-3 py-4">
         {[1, 2, 3].map((i) => (
-          <div key={i} className="h-28 bg-slate-800/40 rounded-3xl animate-pulse" />
+          <div key={i} className="h-28 bg-[var(--card-sub)] rounded-3xl animate-pulse" />
         ))}
       </div>
     );
@@ -30,7 +33,7 @@ export const DrivesList: React.FC<DrivesListProps> = ({
   if (drives.length === 0) {
     return (
       <div className="text-center py-10 text-slate-400 text-xs">
-        No recent drives recorded yet.
+        {t.noDrives}
       </div>
     );
   }
@@ -49,46 +52,46 @@ export const DrivesList: React.FC<DrivesListProps> = ({
             onClick={() => onSelectDrive(drive.id)}
             className={`p-4 rounded-3xl border transition-all cursor-pointer relative overflow-hidden ${
               isSelected
-                ? 'bg-emerald-950/40 border-electro-accent shadow-lg shadow-electro-accent/10'
-                : 'bg-slate-900/70 border-slate-800/80 hover:border-slate-700'
+                ? 'bg-emerald-500/10 dark:bg-emerald-950/40 border-emerald-500 shadow-md'
+                : 'bg-[var(--card-sub)] border-[var(--card-sub-border)] hover:border-slate-400 dark:hover:border-slate-600'
             }`}
           >
             {/* Header info */}
             <div className="flex items-center justify-between mb-2">
               <div className="flex items-center gap-2">
-                <span className="text-xs font-bold text-white">{dateFormatted}</span>
-                <span className="text-[10px] text-slate-400 font-medium">{timeFormatted}</span>
+                <span className="text-xs font-bold text-[var(--text-primary)]">{dateFormatted}</span>
+                <span className="text-[10px] text-slate-500 dark:text-slate-400 font-medium">{timeFormatted}</span>
               </div>
-              <div className="flex items-center gap-1.5 text-electro-accent font-black text-sm">
+              <div className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-black text-sm">
                 <span>{drive.distanceKm} km</span>
-                <ChevronRight className={`w-4 h-4 transition-transform ${isSelected ? 'rotate-90 text-electro-accent' : 'text-slate-500'}`} />
+                <ChevronRight className={`w-4 h-4 transition-transform ${isSelected ? 'rotate-90 text-emerald-500' : 'text-slate-400'}`} />
               </div>
             </div>
 
             {/* Origin -> Destination Addresses */}
             <div className="space-y-1 my-2.5">
-              <div className="flex items-center gap-2 text-xs text-slate-300">
-                <div className="w-2 h-2 rounded-full bg-emerald-400 flex-shrink-0" />
+              <div className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
+                <div className="w-2 h-2 rounded-full bg-emerald-500 flex-shrink-0" />
                 <span className="truncate">{drive.startAddress}</span>
               </div>
-              <div className="flex items-center gap-2 text-xs text-slate-300">
-                <div className="w-2 h-2 rounded-full bg-cyan-400 flex-shrink-0" />
+              <div className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
+                <div className="w-2 h-2 rounded-full bg-cyan-500 flex-shrink-0" />
                 <span className="truncate">{drive.endAddress}</span>
               </div>
             </div>
 
             {/* Metrics Chips */}
-            <div className="flex items-center justify-between text-[11px] text-slate-400 pt-2 border-t border-slate-800">
+            <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 pt-2 border-t border-[var(--card-sub-border)]">
               <span className="flex items-center gap-1">
-                <Clock className="w-3.5 h-3.5 text-slate-500" />
-                {drive.durationMin} mins
+                <Clock className="w-3.5 h-3.5 text-slate-400" />
+                {drive.durationMin} {t.mins}
               </span>
               <span className="flex items-center gap-1">
-                <Gauge className="w-3.5 h-3.5 text-slate-500" />
-                max {drive.speedMax} km/h
+                <Gauge className="w-3.5 h-3.5 text-slate-400" />
+                {t.max} {drive.speedMax} km/h
               </span>
               {drive.efficiencyWhPerKm && (
-                <span className="flex items-center gap-1 text-emerald-400 font-medium">
+                <span className="flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-medium">
                   <Zap className="w-3.5 h-3.5" />
                   {drive.efficiencyWhPerKm} Wh/km
                 </span>
