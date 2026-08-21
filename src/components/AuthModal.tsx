@@ -1,8 +1,27 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
-import { Lock, ShieldAlert, RefreshCw, KeyRound, AlertCircle, ArrowRight } from 'lucide-react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { Lock, ShieldAlert, RefreshCw, KeyRound, AlertCircle, ArrowRight, ShieldCheck } from 'lucide-react';
 import { Translations } from '@/lib/i18n';
+
+declare global {
+  interface Window {
+    turnstile?: {
+      render: (
+        container: HTMLElement | string,
+        params: {
+          sitekey: string;
+          theme?: 'auto' | 'light' | 'dark';
+          callback?: (token: string) => void;
+          'error-callback'?: (error: unknown) => void;
+          'expired-callback'?: () => void;
+        }
+      ) => string;
+      reset: (widgetId?: string) => void;
+      remove: (widgetId?: string) => void;
+    };
+  }
+}
 
 interface AuthModalProps {
   onSuccess: () => void;
@@ -18,6 +37,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onSuccess, t }) => {
   const [captchaSiteKey, setCaptchaSiteKey] = useState<string>('');
   const [svgCaptcha, setSvgCaptcha] = useState<{ id: string; svg: string } | null>(null);
   const [captchaInput, setCaptchaInput] = useState<string>('');
+  const [turnstileToken, setTurnstileToken] = useState<string>('');
+
+  const turnstileContainerRef = useRef<HTMLDivElement | null>(null);
+  const turnstileWidgetId = useRef<string | null>(null);
 
   const fetchAuthStatus = useCallback(async () => {
     try {
@@ -28,11 +51,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onSuccess, t }) => {
         return;
       }
       setRequiresCaptcha(data.requiresCaptcha);
-      setCaptchaType(data.captchaType);
-      setCaptchaSiteKey(data.captchaSiteKey);
+      if (data.captchaType) setCaptchaType(data.captchaType);
+      if (data.captchaSiteKey) setCaptchaSiteKey(data.captchaSiteKey);
 
-      if (data.requiresCaptcha && data.captchaType === 'svg') {
-        loadSvgCaptcha();
+      if (data.requiresCaptcha) {
+        if (data.captchaType === 'svg') {
+          loadSvgCaptcha();
+        }
       }
     } catch {
       // ignore
@@ -53,6 +78,83 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onSuccess, t }) => {
   useEffect(() => {
     fetchAuthStatus();
   }, [fetchAuthStatus]);
+
+  // Load and render Cloudflare Turnstile if required
+  useEffect(() => {
+    if (!requiresCaptcha || captchaType !== 'turnstile' || !captchaSiteKey) return;
+
+    let isMounted = true;
+
+    const renderTurnstile = () => {
+      if (!isMounted || !turnstileContainerRef.current || !window.turnstile) return;
+
+      try {
+        // Clear previous widget
+        if (turnstileWidgetId.current) {
+          window.turnstile.remove(turnstileWidgetId.current);
+          turnstileWidgetId.current = null;
+        }
+
+        const widgetId = window.turnstile.render(turnstileContainerRef.current, {
+          sitekey: captchaSiteKey,
+          theme: 'dark',
+          callback: (token: string) => {
+            if (isMounted) {
+              setTurnstileToken(token);
+              setError(null);
+            }
+          },
+          'error-callback': () => {
+            if (isMounted) {
+              // Fallback to SVG captcha if Turnstile fails
+              setCaptchaType('svg');
+              loadSvgCaptcha();
+            }
+          },
+          'expired-callback': () => {
+            if (isMounted) {
+              setTurnstileToken('');
+            }
+          },
+        });
+        turnstileWidgetId.current = widgetId;
+      } catch (err) {
+        console.error('Turnstile render error:', err);
+      }
+    };
+
+    if (window.turnstile) {
+      renderTurnstile();
+    } else {
+      // Inject Turnstile script
+      const existingScript = document.getElementById('cf-turnstile-script');
+      if (!existingScript) {
+        const script = document.createElement('script');
+        script.id = 'cf-turnstile-script';
+        script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+        script.async = true;
+        script.defer = true;
+        script.onload = () => {
+          renderTurnstile();
+        };
+        document.head.appendChild(script);
+      } else {
+        existingScript.addEventListener('load', renderTurnstile);
+      }
+    }
+
+    return () => {
+      isMounted = false;
+      if (turnstileWidgetId.current && window.turnstile) {
+        try {
+          window.turnstile.remove(turnstileWidgetId.current);
+        } catch {
+          // ignore
+        }
+        turnstileWidgetId.current = null;
+      }
+    };
+  }, [requiresCaptcha, captchaType, captchaSiteKey]);
 
   const handleKeyPress = (num: string) => {
     if (pin.length < 12) {
@@ -77,9 +179,21 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onSuccess, t }) => {
       return;
     }
 
-    if (requiresCaptcha && captchaType === 'svg' && !captchaInput.trim()) {
-      setError(t.captchaRequiredError);
-      return;
+    let tokenToSend = '';
+    if (requiresCaptcha) {
+      if (captchaType === 'turnstile') {
+        if (!turnstileToken) {
+          setError(t.captchaRequiredError);
+          return;
+        }
+        tokenToSend = turnstileToken;
+      } else {
+        if (!captchaInput.trim()) {
+          setError(t.captchaRequiredError);
+          return;
+        }
+        tokenToSend = captchaInput.trim();
+      }
     }
 
     setLoading(true);
@@ -91,7 +205,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onSuccess, t }) => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           pin: pinToSubmit,
-          captchaToken: captchaInput.trim(),
+          captchaToken: tokenToSend,
           captchaId: svgCaptcha?.id,
           captchaType,
         }),
@@ -104,8 +218,16 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onSuccess, t }) => {
         setError(data.error || t.incorrectPin);
         setPin('');
         setRequiresCaptcha(data.requiresCaptcha);
+        if (data.captchaType) setCaptchaType(data.captchaType);
+        if (data.captchaSiteKey) setCaptchaSiteKey(data.captchaSiteKey);
+
         if (data.requiresCaptcha) {
-          loadSvgCaptcha();
+          if (data.captchaType === 'svg') {
+            loadSvgCaptcha();
+          } else if (window.turnstile && turnstileWidgetId.current) {
+            window.turnstile.reset(turnstileWidgetId.current);
+            setTurnstileToken('');
+          }
         }
       }
     } catch {
@@ -138,26 +260,25 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onSuccess, t }) => {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [pin, requiresCaptcha, captchaType, submitLogin]);
 
-  // Determine number of dot slots to display (min 4, or pin length if greater)
   const displaySlots = Math.max(4, pin.length);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 dark:bg-black/80 backdrop-blur-md p-4">
-      <div className="w-full max-w-sm bg-[var(--card-bg)] border border-[var(--card-border)] rounded-3xl p-6 shadow-2xl text-[var(--text-primary)] flex flex-col items-center">
+      <div className="w-full max-w-sm bg-[var(--card-bg)] border border-[var(--card-border)] rounded-3xl p-5 sm:p-6 shadow-2xl text-[var(--text-primary)] flex flex-col items-center max-h-[95vh] overflow-y-auto">
         {/* Header Icon */}
-        <div className="w-16 h-16 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center mb-4 text-emerald-500 shadow-lg shadow-emerald-500/10">
-          {requiresCaptcha ? <ShieldAlert className="w-8 h-8 text-amber-500" /> : <Lock className="w-8 h-8" />}
+        <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center mb-3 sm:mb-4 text-emerald-500 shadow-lg shadow-emerald-500/10 flex-shrink-0">
+          {requiresCaptcha ? <ShieldAlert className="w-7 h-7 sm:w-8 sm:h-8 text-amber-500" /> : <Lock className="w-7 h-7 sm:w-8 sm:h-8" />}
         </div>
 
-        <h1 className="text-xl font-bold tracking-wide">{t.vehicleSecurity}</h1>
-        <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 mb-5 text-center">
+        <h1 className="text-lg sm:text-xl font-bold tracking-wide">{t.vehicleSecurity}</h1>
+        <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 mb-4 text-center">
           {requiresCaptcha
             ? t.securityCheckRequired
             : t.enterPin}
         </p>
 
         {/* Dynamic PIN Indicator */}
-        <div className="flex items-center justify-center gap-2.5 mb-5 min-h-[28px] px-3 py-1.5 rounded-2xl bg-[var(--card-sub)] border border-[var(--card-sub-border)]">
+        <div className="flex items-center justify-center gap-2 mb-4 min-h-[28px] px-3 py-1.5 rounded-2xl bg-[var(--card-sub)] border border-[var(--card-sub-border)]">
           {pin.length === 0 ? (
             <div className="flex items-center gap-2">
               {[0, 1, 2, 3].map((i) => (
@@ -188,17 +309,40 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onSuccess, t }) => {
 
         {/* Error message */}
         {error && (
-          <div className="flex items-center gap-2 text-xs text-red-600 dark:text-red-400 bg-red-100 dark:bg-red-950/40 border border-red-300 dark:border-red-800/50 px-3 py-2 rounded-xl mb-4 w-full text-center justify-center">
+          <div className="flex items-center gap-2 text-xs text-red-600 dark:text-red-400 bg-red-100 dark:bg-red-950/40 border border-red-300 dark:border-red-800/50 px-3 py-2 rounded-xl mb-3 w-full text-center justify-center">
             <AlertCircle className="w-4 h-4 flex-shrink-0" />
             <span>{error}</span>
           </div>
         )}
 
-        {/* CAPTCHA Challenge if required */}
-        {requiresCaptcha && captchaType === 'svg' && (
-          <div className="w-full bg-[var(--card-sub)] border border-[var(--card-sub-border)] rounded-2xl p-4 mb-4 flex flex-col items-center">
+        {/* Cloudflare Turnstile CAPTCHA */}
+        {requiresCaptcha && captchaType === 'turnstile' && (
+          <div className="w-full bg-[var(--card-sub)] border border-[var(--card-sub-border)] rounded-2xl p-3 mb-3 flex flex-col items-center">
             <div className="flex items-center justify-between w-full mb-2">
-              <span className="text-xs font-medium text-slate-600 dark:text-slate-300">{t.securityVerification}</span>
+              <span className="text-xs font-semibold text-slate-600 dark:text-slate-300 flex items-center gap-1.5">
+                <ShieldCheck className="w-4 h-4 text-emerald-500" />
+                {t.securityVerification}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setCaptchaType('svg');
+                  loadSvgCaptcha();
+                }}
+                className="text-[10px] text-emerald-500 hover:underline font-semibold"
+              >
+                {t.refresh}
+              </button>
+            </div>
+            <div ref={turnstileContainerRef} className="my-1 min-h-[65px] flex items-center justify-center" />
+          </div>
+        )}
+
+        {/* SVG Fallback CAPTCHA */}
+        {requiresCaptcha && captchaType === 'svg' && (
+          <div className="w-full bg-[var(--card-sub)] border border-[var(--card-sub-border)] rounded-2xl p-3 mb-3 flex flex-col items-center">
+            <div className="flex items-center justify-between w-full mb-2">
+              <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">{t.securityVerification}</span>
               <button
                 type="button"
                 onClick={loadSvgCaptcha}
@@ -209,7 +353,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onSuccess, t }) => {
             </div>
             {svgCaptcha && (
               <div
-                className="rounded-xl overflow-hidden border border-slate-300 dark:border-slate-700 mb-3 bg-[#0f172a]"
+                className="rounded-xl overflow-hidden border border-slate-300 dark:border-slate-700 mb-2 bg-[#0f172a]"
                 dangerouslySetInnerHTML={{ __html: svgCaptcha.svg }}
               />
             )}
@@ -225,7 +369,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onSuccess, t }) => {
         )}
 
         {/* Numpad */}
-        <div className="grid grid-cols-3 gap-3 w-full max-w-[260px] mb-4">
+        <div className="grid grid-cols-3 gap-2.5 sm:gap-3 w-full max-w-[260px] mb-3">
           {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((digit) => (
             <button
               key={digit}
@@ -264,7 +408,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onSuccess, t }) => {
           type="button"
           disabled={loading || pin.length < 4}
           onClick={() => submitLogin()}
-          className="w-full max-w-[260px] py-3.5 rounded-2xl bg-emerald-500 text-slate-950 font-bold text-sm tracking-wide hover:bg-emerald-400 active:scale-[0.98] transition-all disabled:opacity-40 disabled:pointer-events-none flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/20 cursor-pointer"
+          className="w-full max-w-[260px] py-3 rounded-2xl bg-emerald-500 text-slate-950 font-bold text-sm tracking-wide hover:bg-emerald-400 active:scale-[0.98] transition-all disabled:opacity-40 disabled:pointer-events-none flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/20 cursor-pointer"
         >
           {loading ? (
             <div className="w-5 h-5 border-2 border-slate-950 border-t-transparent rounded-full animate-spin" />
