@@ -154,7 +154,7 @@ export async function getLatestCarSnapshot(carId = 1): Promise<Partial<CarTeleme
   }
 }
 
-export async function getRecentDrives(carId?: number, limit = 15): Promise<DriveSummary[]> {
+export async function getRecentDrives(carId?: number, limit = 20): Promise<DriveSummary[]> {
   const db = getDbPool();
   try {
     const car = await getCarInfo(carId);
@@ -183,7 +183,7 @@ export async function getRecentDrives(carId?: number, limit = 15): Promise<Drive
       FROM drives d
       LEFT JOIN addresses sa ON sa.id = d.start_address_id
       LEFT JOIN addresses ea ON ea.id = d.end_address_id
-      WHERE d.car_id = $1 AND d.distance > 0.1
+      WHERE d.car_id = $1 AND d.distance > 0.05
       ORDER BY d.start_date DESC
       LIMIT $2;
     `;
@@ -236,17 +236,37 @@ export async function getDriveRoute(driveId: number): Promise<DriveRoutePoint[]>
         elevation,
         date
       FROM positions
-      WHERE drive_id = $1
+      WHERE (drive_id = $1 OR (
+        date >= (SELECT start_date FROM drives WHERE id = $1) 
+        AND date <= (SELECT COALESCE(end_date, NOW()) FROM drives WHERE id = $1)
+      ))
+      AND latitude IS NOT NULL 
+      AND longitude IS NOT NULL
       ORDER BY date ASC;
     `;
     const res = await db.query(query, [driveId]);
-    return res.rows.map((r) => ({
+    const rawRows = res.rows;
+    if (rawRows.length === 0) return [];
+
+    // Optimize route points: If there are thousands of points, subsample smoothly
+    const maxPoints = 600;
+    const step = rawRows.length > maxPoints ? Math.ceil(rawRows.length / maxPoints) : 1;
+
+    const filteredRows = [];
+    for (let i = 0; i < rawRows.length; i++) {
+      // Always include first, last, or every N-th step
+      if (i === 0 || i === rawRows.length - 1 || i % step === 0) {
+        filteredRows.push(rawRows[i]);
+      }
+    }
+
+    return filteredRows.map((r) => ({
       latitude: parseFloat(r.latitude),
       longitude: parseFloat(r.longitude),
-      speed: r.speed ? Math.round(r.speed) : 0,
-      power: r.power ? Math.round(r.power) : 0,
+      speed: r.speed ? Math.round(parseFloat(r.speed)) : 0,
+      power: r.power ? Math.round(parseFloat(r.power)) : 0,
       batteryLevel: r.battery_level || 0,
-      elevation: r.elevation ? Math.round(r.elevation) : null,
+      elevation: r.elevation ? Math.round(parseFloat(r.elevation)) : null,
       date: new Date(r.date).toISOString(),
     }));
   } catch (err) {
@@ -255,7 +275,7 @@ export async function getDriveRoute(driveId: number): Promise<DriveRoutePoint[]>
   }
 }
 
-export async function getRecentCharges(carId?: number, limit = 15): Promise<ChargeSummary[]> {
+export async function getRecentCharges(carId?: number, limit = 20): Promise<ChargeSummary[]> {
   const db = getDbPool();
   try {
     const car = await getCarInfo(carId);
