@@ -44,7 +44,7 @@ export async function getCarInfo(carId?: number) {
   }
 }
 
-export async function getLatestCarSnapshot(carId?: number): Promise<Partial<CarTelemetry> | null> {
+export async function getLatestCarSnapshot(carId = 1): Promise<Partial<CarTelemetry> | null> {
   const db = getDbPool();
   try {
     const car = await getCarInfo(carId);
@@ -68,21 +68,9 @@ export async function getLatestCarSnapshot(carId?: number): Promise<Partial<CarT
         p.outside_temp,
         p.elevation,
         p.is_climate_on,
-        p.heading,
-        s.state as car_state,
-        a.road,
-        a.city,
-        a.house_number,
-        a.display_name as full_address,
-        g.name as geofence_name
+        s.state as car_state
       FROM positions p
       LEFT JOIN states s ON s.car_id = p.car_id AND s.end_date IS NULL
-      LEFT JOIN addresses a ON a.id = (
-        SELECT address_id FROM positions_addresses pa WHERE pa.position_id = p.id LIMIT 1
-      )
-      LEFT JOIN geofences g ON g.id = (
-        SELECT geofence_id FROM positions_geofences pg WHERE pg.position_id = p.id LIMIT 1
-      )
       WHERE p.car_id = $1
       ORDER BY p.date DESC
       LIMIT 1;
@@ -99,9 +87,40 @@ export async function getLatestCarSnapshot(carId?: number): Promise<Partial<CarT
     }
 
     const row = res.rows[0];
-    let addressStr = row.full_address;
-    if (row.road && row.city) {
-      addressStr = `${row.road}${row.house_number ? ' ' + row.house_number : ''}, ${row.city}`;
+    const lat = parseFloat(row.latitude) || 0;
+    const lon = parseFloat(row.longitude) || 0;
+
+    // Look for nearby geofence or most recent address
+    let geofenceName: string | null = null;
+    let addressStr: string | null = null;
+
+    try {
+      const geoQuery = `
+        SELECT name FROM geofences 
+        WHERE sqrt(power(latitude - $1, 2) + power(longitude - $2, 2)) < 0.005
+        LIMIT 1;
+      `;
+      const geoRes = await db.query(geoQuery, [lat, lon]);
+      if (geoRes.rows.length > 0) {
+        geofenceName = geoRes.rows[0].name;
+      }
+
+      // If no address yet, get the latest known address from latest drive
+      const addrQuery = `
+        SELECT a.road, a.city, a.name, a.display_name
+        FROM drives d
+        LEFT JOIN addresses a ON a.id = d.end_address_id
+        WHERE d.car_id = $1 AND d.end_address_id IS NOT NULL
+        ORDER BY d.start_date DESC
+        LIMIT 1;
+      `;
+      const addrRes = await db.query(addrQuery, [car.id]);
+      if (addrRes.rows.length > 0) {
+        const a = addrRes.rows[0];
+        addressStr = a.road && a.city ? `${a.road}, ${a.city}` : (a.display_name || a.name || null);
+      }
+    } catch {
+      // Ignore non-critical geocoding query error
     }
 
     return {
@@ -110,23 +129,23 @@ export async function getLatestCarSnapshot(carId?: number): Promise<Partial<CarT
       model: car.model || 'Model 3',
       vin: car.vin,
       state: row.car_state || 'parked',
-      latitude: parseFloat(row.latitude),
-      longitude: parseFloat(row.longitude),
-      heading: row.heading ? parseFloat(row.heading) : 0,
-      speed: row.speed ? Math.round(row.speed) : 0,
-      batteryLevel: row.battery_level,
-      usableBatteryLevel: row.usable_battery_level || row.battery_level,
-      estBatteryRangeKm: row.est_battery_range_km ? Math.round(row.est_battery_range_km) : 0,
-      ratedBatteryRangeKm: row.rated_battery_range_km ? Math.round(row.rated_battery_range_km) : 0,
-      idealBatteryRangeKm: row.ideal_battery_range_km ? Math.round(row.ideal_battery_range_km) : 0,
+      latitude: lat,
+      longitude: lon,
+      heading: 0,
+      speed: row.speed ? Math.round(parseFloat(row.speed)) : 0,
+      batteryLevel: row.battery_level || 0,
+      usableBatteryLevel: row.usable_battery_level || row.battery_level || 0,
+      estBatteryRangeKm: row.est_battery_range_km ? Math.round(parseFloat(row.est_battery_range_km)) : 0,
+      ratedBatteryRangeKm: row.rated_battery_range_km ? Math.round(parseFloat(row.rated_battery_range_km)) : 0,
+      idealBatteryRangeKm: row.ideal_battery_range_km ? Math.round(parseFloat(row.ideal_battery_range_km)) : 0,
       power: row.power ? parseFloat(row.power) : 0,
-      odometer: row.odometer ? Math.round(row.odometer) : 0,
+      odometer: row.odometer ? Math.round(parseFloat(row.odometer)) : 0,
       insideTemp: row.inside_temp ? parseFloat(row.inside_temp) : null,
       outsideTemp: row.outside_temp ? parseFloat(row.outside_temp) : null,
       isClimateOn: !!row.is_climate_on,
-      address: addressStr || null,
-      geofence: row.geofence_name || null,
-      elevation: row.elevation ? Math.round(row.elevation) : null,
+      address: addressStr,
+      geofence: geofenceName,
+      elevation: row.elevation ? Math.round(parseFloat(row.elevation)) : null,
       updatedAt: row.date ? new Date(row.date).toISOString() : new Date().toISOString(),
     };
   } catch (err) {
@@ -178,7 +197,6 @@ export async function getRecentDrives(carId?: number, limit = 15): Promise<Drive
       const startRange = parseFloat(r.start_ideal_range_km) || 0;
       const endRange = parseFloat(r.end_ideal_range_km) || 0;
       const rangeUsed = Math.max(0, startRange - endRange);
-      // Rough Wh/km if efficiency or range available
       const efficiency = distance > 0 && rangeUsed > 0 ? Math.round((rangeUsed / distance) * 150) : null;
 
       return {
