@@ -15,6 +15,16 @@ export async function POST(req: NextRequest) {
   const failedAttempts = getFailedAttempts(ip);
   const requiresCaptcha = failedAttempts >= 3;
 
+  const activeCaptchaType = process.env.NEXT_PUBLIC_CF_TURNSTILE_SITE_KEY
+    ? 'turnstile'
+    : process.env.NEXT_PUBLIC_HCAPTCHA_SITE_KEY
+    ? 'hcaptcha'
+    : 'svg';
+  const activeCaptchaSiteKey =
+    process.env.NEXT_PUBLIC_CF_TURNSTILE_SITE_KEY ||
+    process.env.NEXT_PUBLIC_HCAPTCHA_SITE_KEY ||
+    '';
+
   try {
     const body = await req.json();
     const { pin, captchaToken, captchaId, captchaType } = body;
@@ -38,22 +48,27 @@ export async function POST(req: NextRequest) {
             success: false, 
             error: 'Invalid CAPTCHA challenge. Please try again.',
             failedAttempts,
-            requiresCaptcha: true
+            requiresCaptcha: true,
+            captchaType: activeCaptchaType,
+            captchaSiteKey: activeCaptchaSiteKey,
           },
           { status: 400 }
         );
       }
     }
 
-    // Validate 6-digit PIN
+    // Validate PIN
     if (!pin || typeof pin !== 'string' || !isValidPin(pin)) {
       const newFailed = recordFailedAttempt(ip);
+
       return NextResponse.json(
         { 
           success: false, 
           error: 'Incorrect PIN code.',
           failedAttempts: newFailed,
-          requiresCaptcha: newFailed >= 3
+          requiresCaptcha: newFailed >= 3,
+          captchaType: activeCaptchaType,
+          captchaSiteKey: activeCaptchaSiteKey,
         },
         { status: 401 }
       );
