@@ -1,7 +1,7 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
-import { Map, Marker, AttributionControl } from 'maplibre-gl';
+import React, { useEffect, useRef, useState, useCallback } from 'react';
+import { Map, Marker, AttributionControl, GeoJSONSource } from 'maplibre-gl';
 import type { Feature, LineString } from 'geojson';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { CarTelemetry, DriveRoutePoint } from '@/lib/types';
@@ -17,6 +17,10 @@ interface MapViewProps {
   onCarClick?: () => void;
   t: Translations;
 }
+
+const ROUTE_SOURCE_ID = 'drive-route-source';
+const ROUTE_LINE_ID = 'drive-route-line';
+const ROUTE_CASING_ID = 'drive-route-casing';
 
 export const MapView: React.FC<MapViewProps> = ({
   telemetry,
@@ -42,16 +46,70 @@ export const MapView: React.FC<MapViewProps> = ({
   const pointsRef = useRef<DriveRoutePoint[] | null>(selectedDrivePoints);
   pointsRef.current = selectedDrivePoints;
 
-  // Clean and render Route Polyline & Waypoints
-  const renderRouteLayer = () => {
+  // Helper to ensure route source & layers are attached to current style
+  const ensureRouteLayersExist = (map: Map) => {
+    if (!map.isStyleLoaded()) return false;
+
+    // Check if source exists
+    if (!map.getSource(ROUTE_SOURCE_ID)) {
+      map.addSource(ROUTE_SOURCE_ID, {
+        type: 'geojson',
+        data: {
+          type: 'Feature',
+          properties: {},
+          geometry: {
+            type: 'LineString',
+            coordinates: [],
+          },
+        },
+      });
+    }
+
+    // Check if casing layer exists
+    if (!map.getLayer(ROUTE_CASING_ID)) {
+      map.addLayer({
+        id: ROUTE_CASING_ID,
+        type: 'line',
+        source: ROUTE_SOURCE_ID,
+        layout: {
+          'line-join': 'round',
+          'line-cap': 'round',
+        },
+        paint: {
+          'line-color': '#020617',
+          'line-width': 9,
+          'line-opacity': 0.85,
+        },
+      });
+    }
+
+    // Check if main electric line exists
+    if (!map.getLayer(ROUTE_LINE_ID)) {
+      map.addLayer({
+        id: ROUTE_LINE_ID,
+        type: 'line',
+        source: ROUTE_SOURCE_ID,
+        layout: {
+          'line-join': 'round',
+          'line-cap': 'round',
+        },
+        paint: {
+          'line-color': '#00f0aa',
+          'line-width': 5,
+          'line-opacity': 1.0,
+        },
+      });
+    }
+
+    return true;
+  };
+
+  // Helper to update the route path data and waypoint markers
+  const updateRouteData = useCallback(() => {
     const map = mapRef.current;
-    if (!map || !mapLoaded) return;
+    if (!map) return;
 
-    const sourceId = 'drive-route-source';
-    const layerId = 'drive-route-line';
-    const casingLayerId = 'drive-route-casing';
-
-    // 1. Remove previous markers
+    // 1. Remove previous waypoint markers
     if (startMarkerRef.current) {
       startMarkerRef.current.remove();
       startMarkerRef.current = null;
@@ -61,17 +119,22 @@ export const MapView: React.FC<MapViewProps> = ({
       endMarkerRef.current = null;
     }
 
-    // 2. Remove existing layers & source to guarantee fresh setup
-    try {
-      if (map.getLayer(layerId)) map.removeLayer(layerId);
-      if (map.getLayer(casingLayerId)) map.removeLayer(casingLayerId);
-      if (map.getSource(sourceId)) map.removeSource(sourceId);
-    } catch (e) {
-      console.warn('Layer cleanup warning:', e);
-    }
-
     const points = pointsRef.current;
-    if (!points || points.length === 0) return;
+
+    // If no points, clear geojson data
+    if (!points || points.length === 0) {
+      if (map.isStyleLoaded() && map.getSource(ROUTE_SOURCE_ID)) {
+        (map.getSource(ROUTE_SOURCE_ID) as GeoJSONSource).setData({
+          type: 'Feature',
+          properties: {},
+          geometry: {
+            type: 'LineString',
+            coordinates: [],
+          },
+        });
+      }
+      return;
+    }
 
     // Filter valid coordinate pairs [lng, lat]
     const coordinates: [number, number][] = [];
@@ -94,65 +157,32 @@ export const MapView: React.FC<MapViewProps> = ({
       },
     };
 
-    // 3. Add Source & Layers on top
-    try {
-      map.addSource(sourceId, {
-        type: 'geojson',
-        data: geojsonData,
-      });
-
-      // Dark contrast casing
-      map.addLayer({
-        id: casingLayerId,
-        type: 'line',
-        source: sourceId,
-        layout: {
-          'line-join': 'round',
-          'line-cap': 'round',
-        },
-        paint: {
-          'line-color': '#020617',
-          'line-width': 8,
-          'line-opacity': 0.85,
-        },
-      });
-
-      // Neon green route path
-      map.addLayer({
-        id: layerId,
-        type: 'line',
-        source: sourceId,
-        layout: {
-          'line-join': 'round',
-          'line-cap': 'round',
-        },
-        paint: {
-          'line-color': '#00f0aa',
-          'line-width': 5,
-          'line-opacity': 1.0,
-        },
-      });
-    } catch (err) {
-      console.error('Error creating route layers:', err);
+    // 2. Ensure layers exist and set data
+    if (map.isStyleLoaded()) {
+      ensureRouteLayersExist(map);
+      const source = map.getSource(ROUTE_SOURCE_ID) as GeoJSONSource | undefined;
+      if (source) {
+        source.setData(geojsonData);
+      }
     }
 
-    // 4. Place Waypoint A (Start) & B (End)
+    // 3. Place Waypoint A (Start) & B (End)
     const startCoord = coordinates[0];
     const endCoord = coordinates[coordinates.length - 1];
 
     const startEl = document.createElement('div');
-    startEl.className = 'w-7 h-7 rounded-full bg-emerald-500 text-slate-950 font-black text-xs flex items-center justify-center border-2 border-white shadow-2xl';
+    startEl.className = 'w-7 h-7 rounded-full bg-emerald-500 text-slate-950 font-black text-xs flex items-center justify-center border-2 border-white shadow-2xl select-none pointer-events-none';
     startEl.innerText = 'A';
     startMarkerRef.current = new Marker({ element: startEl }).setLngLat(startCoord).addTo(map);
 
     if (coordinates.length > 1) {
       const endEl = document.createElement('div');
-      endEl.className = 'w-7 h-7 rounded-full bg-cyan-400 text-slate-950 font-black text-xs flex items-center justify-center border-2 border-white shadow-2xl';
+      endEl.className = 'w-7 h-7 rounded-full bg-cyan-400 text-slate-950 font-black text-xs flex items-center justify-center border-2 border-white shadow-2xl select-none pointer-events-none';
       endEl.innerText = 'B';
       endMarkerRef.current = new Marker({ element: endEl }).setLngLat(endCoord).addTo(map);
     }
 
-    // 5. Fit Bounds safely
+    // 4. Fit Bounds safely
     let minLng = Infinity, maxLng = -Infinity, minLat = Infinity, maxLat = -Infinity;
     for (const [lng, lat] of coordinates) {
       if (lng < minLng) minLng = lng;
@@ -162,11 +192,10 @@ export const MapView: React.FC<MapViewProps> = ({
     }
 
     if (minLng !== Infinity) {
-      // Ensure nonzero bounding box
       const spanLng = maxLng - minLng;
       const spanLat = maxLat - minLat;
-      const padLng = spanLng < 0.003 ? 0.002 : spanLng * 0.1;
-      const padLat = spanLat < 0.003 ? 0.002 : spanLat * 0.1;
+      const padLng = spanLng < 0.003 ? 0.003 : spanLng * 0.12;
+      const padLat = spanLat < 0.003 ? 0.003 : spanLat * 0.12;
 
       map.fitBounds(
         [
@@ -174,13 +203,13 @@ export const MapView: React.FC<MapViewProps> = ({
           [maxLng + padLng, maxLat + padLat],
         ],
         {
-          padding: { top: 100, bottom: 120, left: 60, right: 60 },
+          padding: { top: 90, bottom: 120, left: 60, right: 60 },
           maxZoom: 16,
           duration: 1000,
         }
       );
     }
-  };
+  }, []);
 
   // Initialize Map
   useEffect(() => {
@@ -203,14 +232,15 @@ export const MapView: React.FC<MapViewProps> = ({
     map.addControl(new AttributionControl({ compact: true }), 'top-left');
 
     map.on('load', () => {
+      ensureRouteLayersExist(map);
       setMapLoaded(true);
+      updateRouteData();
     });
 
-    // Re-render route on style change / reload
-    map.on('styledata', () => {
-      if (map.isStyleLoaded()) {
-        renderRouteLayer();
-      }
+    // Re-bind layers whenever the map style finishes loading
+    map.on('style.load', () => {
+      ensureRouteLayersExist(map);
+      updateRouteData();
     });
 
     mapRef.current = map;
@@ -240,9 +270,9 @@ export const MapView: React.FC<MapViewProps> = ({
   // Update Route Polyline when selectedDrivePoints changes
   useEffect(() => {
     if (mapLoaded) {
-      renderRouteLayer();
+      updateRouteData();
     }
-  }, [selectedDrivePoints, mapLoaded]);
+  }, [selectedDrivePoints, mapLoaded, updateRouteData]);
 
   // Handle Vehicle Marker & Live Telemetry Updates
   useEffect(() => {
