@@ -2,17 +2,17 @@
 
 import React, { useState } from 'react';
 import { 
-  Car, 
   Activity, 
   Route, 
   Zap, 
   ChevronUp, 
-  ChevronDown, 
-  Battery, 
-  Lock, 
-  Unlock 
+  ChevronDown,
+  ChevronsDown,
+  Minimize2,
+  Maximize2
 } from 'lucide-react';
 import { CarTelemetry, DriveSummary, ChargeSummary } from '@/lib/types';
+import { Translations } from '@/lib/i18n';
 import { TelemetryCard } from './TelemetryCard';
 import { NavigationCard } from './NavigationCard';
 import { DrivesList } from './DrivesList';
@@ -29,6 +29,7 @@ interface BottomSheetProps {
   selectedDriveId: number | null;
   onSelectDrive: (driveId: number) => void;
   onRefreshHistory: () => void;
+  t: Translations;
 }
 
 export const BottomSheet: React.FC<BottomSheetProps> = ({
@@ -39,14 +40,32 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
   selectedDriveId,
   onSelectDrive,
   onRefreshHistory,
+  t,
 }) => {
-  const [sheetState, setSheetState] = useState<SheetState>('half');
+  // Default to collapsed as requested by user
+  const [sheetState, setSheetState] = useState<SheetState>('collapsed');
   const [activeTab, setActiveTab] = useState<TabType>('live');
 
-  const toggleSheet = () => {
+  const handleHeaderClick = () => {
+    if (sheetState === 'collapsed') {
+      setSheetState('half');
+    }
+  };
+
+  const handleCollapse = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    setSheetState('collapsed');
+  };
+
+  const handleExpand = (e: React.MouseEvent) => {
+    e.stopPropagation();
     if (sheetState === 'collapsed') setSheetState('half');
     else if (sheetState === 'half') setSheetState('full');
-    else setSheetState('collapsed');
+  };
+
+  const handleToggleHalfFull = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    setSheetState((prev) => (prev === 'full' ? 'half' : 'full'));
   };
 
   const handleTabChange = (tab: TabType) => {
@@ -62,19 +81,19 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
   const getHeightClass = () => {
     switch (sheetState) {
       case 'collapsed':
-        return 'h-24';
+        return 'h-20 sm:h-22';
       case 'half':
-        return 'h-[55vh] md:h-[60vh]';
+        return 'h-[50vh] sm:h-[55vh]';
       case 'full':
-        return 'h-[88vh]';
+        return 'h-[85vh] sm:h-[88vh]';
     }
   };
 
   if (!telemetry) {
     return (
-      <div className="fixed bottom-0 inset-x-0 z-40 bg-electro-card border-t border-electro-cardBorder p-6 rounded-t-[32px] text-center text-slate-400 text-xs">
-        <div className="w-10 h-1 bg-slate-700 rounded-full mx-auto mb-4" />
-        Connecting to vehicle telemetry...
+      <div className="fixed bottom-0 inset-x-0 z-40 bg-[var(--card-bg)] border-t border-[var(--card-border)] p-4 rounded-t-[32px] text-center text-slate-400 text-xs shadow-2xl backdrop-blur-2xl">
+        <div className="w-10 h-1 bg-slate-500/50 rounded-full mx-auto mb-3" />
+        {t.connectingTelemetry}
       </div>
     );
   }
@@ -82,95 +101,131 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
   const isDriving = telemetry.state === 'driving';
   const isCharging = telemetry.state === 'charging' || (telemetry.chargerPower > 0);
 
+  // State translation
+  let stateLabel = t.parked;
+  if (telemetry.state === 'driving') stateLabel = t.driving;
+  else if (telemetry.state === 'charging') stateLabel = t.charging;
+  else if (telemetry.state === 'asleep') stateLabel = t.asleep;
+  else if (telemetry.state === 'online') stateLabel = t.online;
+  else if (telemetry.state === 'offline') stateLabel = t.offline;
+
   return (
     <div
-      className={`fixed bottom-0 inset-x-0 z-40 bg-electro-card/95 backdrop-blur-2xl border-t border-slate-700/60 rounded-t-[36px] shadow-2xl transition-all duration-300 ease-out flex flex-col ${getHeightClass()}`}
+      className={`fixed bottom-0 inset-x-0 z-40 bg-[var(--card-bg)] backdrop-blur-2xl border-t border-[var(--card-border)] rounded-t-[32px] sm:rounded-t-[36px] shadow-2xl transition-all duration-300 ease-out flex flex-col ${getHeightClass()} max-w-2xl mx-auto`}
     >
-      {/* Drag & Header Bar */}
+      {/* Drag Handle & Header Bar */}
       <div
-        onClick={toggleSheet}
-        className="w-full pt-3 pb-2 px-6 flex flex-col items-center cursor-pointer select-none flex-shrink-0"
+        onClick={handleHeaderClick}
+        className="w-full pt-2.5 pb-2 px-5 flex flex-col items-center cursor-pointer select-none flex-shrink-0"
       >
-        <div className="w-12 h-1.5 bg-slate-600/80 rounded-full mb-3" />
+        <div className="w-12 h-1.5 bg-slate-400/60 dark:bg-slate-600/80 rounded-full mb-2 hover:bg-emerald-400 transition-colors" />
 
-        {/* Collapsed / Mini Bar Overview */}
+        {/* Collapsed / Header Summary Bar */}
         <div className="w-full flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className={`w-3 h-3 rounded-full ${
-              isDriving ? 'bg-electro-accent animate-ping' : isCharging ? 'bg-cyan-400 animate-pulse' : 'bg-slate-500'
+          <div className="flex items-center gap-2.5">
+            <div className={`w-3 h-3 rounded-full flex-shrink-0 ${
+              isDriving ? 'bg-emerald-400 animate-ping' : isCharging ? 'bg-cyan-400 animate-pulse' : 'bg-slate-400 dark:bg-slate-500'
             }`} />
-            <div>
-              <h2 className="text-sm font-extrabold text-white leading-tight">
+            <div className="min-w-0">
+              <h2 className="text-sm font-extrabold text-[var(--text-primary)] leading-tight truncate">
                 {telemetry.name || 'Tesla'}
               </h2>
-              <span className="text-[10px] text-slate-400 uppercase font-bold tracking-wider">
-                {telemetry.model} &bull; {telemetry.state}
+              <span className="text-[10px] text-slate-500 dark:text-slate-400 uppercase font-bold tracking-wider">
+                {telemetry.model} &bull; {stateLabel}
               </span>
             </div>
           </div>
 
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-2.5">
             {/* Battery SoC & Range Pill */}
-            <div className="flex items-center gap-2 bg-slate-900/80 border border-slate-800 px-3 py-1.5 rounded-2xl">
-              <span className="text-xs font-black text-electro-accent">{telemetry.batteryLevel}%</span>
-              <span className="text-slate-600 text-xs">|</span>
-              <span className="text-xs font-extrabold text-white">
+            <div className="flex items-center gap-2 bg-[var(--card-sub)] border border-[var(--card-sub-border)] px-3 py-1 rounded-2xl">
+              <span className="text-xs font-black text-emerald-500 dark:text-emerald-400">
+                {telemetry.batteryLevel}%
+              </span>
+              <span className="text-slate-400 dark:text-slate-600 text-xs">|</span>
+              <span className="text-xs font-extrabold text-[var(--text-primary)]">
                 {telemetry.estBatteryRangeKm || telemetry.ratedBatteryRangeKm} km
               </span>
             </div>
 
-            {/* Expand / Collapse Icon */}
-            <button type="button" className="text-slate-400 hover:text-white p-1">
-              {sheetState === 'full' ? (
-                <ChevronDown className="w-5 h-5" />
-              ) : (
+            {/* Action Buttons */}
+            {sheetState === 'collapsed' ? (
+              <button
+                type="button"
+                onClick={handleExpand}
+                title="Expand menu"
+                className="w-8 h-8 rounded-full bg-[var(--card-sub)] hover:bg-emerald-500/20 text-slate-600 dark:text-slate-300 hover:text-emerald-400 flex items-center justify-center transition-all"
+              >
                 <ChevronUp className="w-5 h-5" />
-              )}
-            </button>
+              </button>
+            ) : (
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={handleToggleHalfFull}
+                  title={sheetState === 'full' ? 'Half height' : 'Full height'}
+                  className="w-8 h-8 rounded-full bg-[var(--card-sub)] hover:bg-slate-700/30 text-slate-600 dark:text-slate-300 flex items-center justify-center transition-all"
+                >
+                  {sheetState === 'full' ? (
+                    <Minimize2 className="w-4 h-4" />
+                  ) : (
+                    <Maximize2 className="w-4 h-4" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCollapse}
+                  title="Collapse menu"
+                  className="w-8 h-8 rounded-full bg-[var(--card-sub)] hover:bg-emerald-500/20 text-slate-600 dark:text-slate-300 hover:text-emerald-400 flex items-center justify-center transition-all"
+                >
+                  <ChevronsDown className="w-5 h-5" />
+                </button>
+              </div>
+            )}
           </div>
         </div>
       </div>
 
       {/* Tabs Navigation (Visible in Half & Full mode) */}
       {sheetState !== 'collapsed' && (
-        <div className="flex items-center justify-around px-6 py-2 border-b border-slate-800/80 flex-shrink-0">
+        <div className="flex items-center justify-around px-5 py-2 border-b border-[var(--card-border)] flex-shrink-0">
           <button
             type="button"
             onClick={() => handleTabChange('live')}
-            className={`flex items-center gap-2 py-2 px-4 rounded-2xl text-xs font-bold transition-all ${
+            className={`flex items-center gap-1.5 py-1.5 px-3.5 rounded-2xl text-xs font-bold transition-all ${
               activeTab === 'live'
-                ? 'bg-electro-accent/15 text-electro-accent border border-electro-accent/30'
-                : 'text-slate-400 hover:text-white'
+                ? 'bg-emerald-500/15 text-emerald-500 dark:text-emerald-400 border border-emerald-500/30'
+                : 'text-slate-500 dark:text-slate-400 hover:text-[var(--text-primary)]'
             }`}
           >
             <Activity className="w-4 h-4" />
-            <span>Cockpit</span>
+            <span>{t.cockpit}</span>
           </button>
 
           <button
             type="button"
             onClick={() => handleTabChange('drives')}
-            className={`flex items-center gap-2 py-2 px-4 rounded-2xl text-xs font-bold transition-all ${
+            className={`flex items-center gap-1.5 py-1.5 px-3.5 rounded-2xl text-xs font-bold transition-all ${
               activeTab === 'drives'
-                ? 'bg-electro-accent/15 text-electro-accent border border-electro-accent/30'
-                : 'text-slate-400 hover:text-white'
+                ? 'bg-emerald-500/15 text-emerald-500 dark:text-emerald-400 border border-emerald-500/30'
+                : 'text-slate-500 dark:text-slate-400 hover:text-[var(--text-primary)]'
             }`}
           >
             <Route className="w-4 h-4" />
-            <span>Drives ({drives.length})</span>
+            <span>{t.drives} ({drives.length})</span>
           </button>
 
           <button
             type="button"
             onClick={() => handleTabChange('charges')}
-            className={`flex items-center gap-2 py-2 px-4 rounded-2xl text-xs font-bold transition-all ${
+            className={`flex items-center gap-1.5 py-1.5 px-3.5 rounded-2xl text-xs font-bold transition-all ${
               activeTab === 'charges'
-                ? 'bg-electro-accent/15 text-electro-accent border border-electro-accent/30'
-                : 'text-slate-400 hover:text-white'
+                ? 'bg-emerald-500/15 text-emerald-500 dark:text-emerald-400 border border-emerald-500/30'
+                : 'text-slate-500 dark:text-slate-400 hover:text-[var(--text-primary)]'
             }`}
           >
             <Zap className="w-4 h-4" />
-            <span>Charges ({charges.length})</span>
+            <span>{t.charges} ({charges.length})</span>
           </button>
         </div>
       )}
@@ -180,8 +235,8 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
         <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4 overscroll-contain">
           {activeTab === 'live' && (
             <>
-              <NavigationCard telemetry={telemetry} />
-              <TelemetryCard telemetry={telemetry} />
+              <NavigationCard telemetry={telemetry} t={t} />
+              <TelemetryCard telemetry={telemetry} t={t} />
             </>
           )}
 
@@ -191,11 +246,12 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
               loading={historyLoading}
               selectedDriveId={selectedDriveId}
               onSelectDrive={onSelectDrive}
+              t={t}
             />
           )}
 
           {activeTab === 'charges' && (
-            <ChargesList charges={charges} loading={historyLoading} />
+            <ChargesList charges={charges} loading={historyLoading} t={t} />
           )}
         </div>
       )}

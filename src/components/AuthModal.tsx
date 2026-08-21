@@ -2,12 +2,14 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import { Lock, ShieldAlert, RefreshCw, KeyRound, AlertCircle } from 'lucide-react';
+import { Translations } from '@/lib/i18n';
 
 interface AuthModalProps {
   onSuccess: () => void;
+  t: Translations;
 }
 
-export const AuthModal: React.FC<AuthModalProps> = ({ onSuccess }) => {
+export const AuthModal: React.FC<AuthModalProps> = ({ onSuccess, t }) => {
   const [pin, setPin] = useState<string>('');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
@@ -75,12 +77,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onSuccess }) => {
 
   const submitLogin = async (pinToSubmit = pin) => {
     if (pinToSubmit.length !== 6) {
-      setError('Please enter a 6-digit PIN.');
+      setError(t.pinLengthError);
       return;
     }
 
     if (requiresCaptcha && captchaType === 'svg' && !captchaInput.trim()) {
-      setError('Please enter the CAPTCHA code.');
+      setError(t.captchaRequiredError);
       return;
     }
 
@@ -103,7 +105,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onSuccess }) => {
       if (data.success) {
         onSuccess();
       } else {
-        setError(data.error || 'Authentication failed');
+        setError(data.error || t.incorrectPin);
         setPin('');
         setRequiresCaptcha(data.requiresCaptcha);
         if (data.requiresCaptcha) {
@@ -111,25 +113,25 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onSuccess }) => {
         }
       }
     } catch {
-      setError('Connection error. Please try again.');
+      setError(t.connectionError);
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4 animate-fade-in">
-      <div className="w-full max-w-sm bg-electro-card border border-electro-cardBorder rounded-3xl p-6 shadow-2xl text-white flex flex-col items-center">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 dark:bg-black/80 backdrop-blur-md p-4">
+      <div className="w-full max-w-sm bg-[var(--card-bg)] border border-[var(--card-border)] rounded-3xl p-6 shadow-2xl text-[var(--text-primary)] flex flex-col items-center">
         {/* Header Icon */}
-        <div className="w-16 h-16 rounded-2xl bg-electro-accent/10 border border-electro-accent/30 flex items-center justify-center mb-4 text-electro-accent shadow-lg shadow-electro-accent/10">
-          {requiresCaptcha ? <ShieldAlert className="w-8 h-8 text-electro-warn" /> : <Lock className="w-8 h-8" />}
+        <div className="w-16 h-16 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center mb-4 text-emerald-500 shadow-lg shadow-emerald-500/10">
+          {requiresCaptcha ? <ShieldAlert className="w-8 h-8 text-amber-500" /> : <Lock className="w-8 h-8" />}
         </div>
 
-        <h1 className="text-xl font-bold tracking-wide">Vehicle Security</h1>
-        <p className="text-xs text-electro-textMuted mt-1 mb-6 text-center">
+        <h1 className="text-xl font-bold tracking-wide">{t.vehicleSecurity}</h1>
+        <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 mb-6 text-center">
           {requiresCaptcha
-            ? 'Security check required after multiple attempts'
-            : 'Enter 6-digit PIN to access live tracking'}
+            ? t.securityCheckRequired
+            : t.enterPin}
         </p>
 
         {/* 6-dot PIN indicator */}
@@ -141,8 +143,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onSuccess }) => {
                 key={i}
                 className={`w-4 h-4 rounded-full transition-all duration-200 ${
                   filled
-                    ? 'bg-electro-accent scale-110 shadow-md shadow-electro-accent/50'
-                    : 'border border-gray-600 bg-gray-800/40'
+                    ? 'bg-emerald-500 scale-110 shadow-md shadow-emerald-500/50'
+                    : 'border border-slate-300 dark:border-slate-600 bg-slate-200/50 dark:bg-slate-800/40'
                 }`}
               />
             );
@@ -151,7 +153,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onSuccess }) => {
 
         {/* Error message */}
         {error && (
-          <div className="flex items-center gap-2 text-xs text-electro-danger bg-red-950/40 border border-red-800/50 px-3 py-2 rounded-xl mb-4 w-full text-center justify-center">
+          <div className="flex items-center gap-2 text-xs text-red-600 dark:text-red-400 bg-red-100 dark:bg-red-950/40 border border-red-300 dark:border-red-800/50 px-3 py-2 rounded-xl mb-4 w-full text-center justify-center">
             <AlertCircle className="w-4 h-4 flex-shrink-0" />
             <span>{error}</span>
           </div>
@@ -159,29 +161,29 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onSuccess }) => {
 
         {/* CAPTCHA Challenge if required */}
         {requiresCaptcha && captchaType === 'svg' && (
-          <div className="w-full bg-slate-900/90 border border-slate-700/60 rounded-2xl p-4 mb-4 flex flex-col items-center">
+          <div className="w-full bg-[var(--card-sub)] border border-[var(--card-sub-border)] rounded-2xl p-4 mb-4 flex flex-col items-center">
             <div className="flex items-center justify-between w-full mb-2">
-              <span className="text-xs font-medium text-slate-300">Security Verification</span>
+              <span className="text-xs font-medium text-slate-600 dark:text-slate-300">{t.securityVerification}</span>
               <button
                 type="button"
                 onClick={loadSvgCaptcha}
-                className="text-xs text-electro-accent hover:underline flex items-center gap-1"
+                className="text-xs text-emerald-500 hover:underline flex items-center gap-1 font-semibold"
               >
-                <RefreshCw className="w-3 h-3" /> Refresh
+                <RefreshCw className="w-3 h-3" /> {t.refresh}
               </button>
             </div>
             {svgCaptcha && (
               <div
-                className="rounded-xl overflow-hidden border border-slate-700 mb-3 bg-[#151b28]"
+                className="rounded-xl overflow-hidden border border-slate-300 dark:border-slate-700 mb-3 bg-[#0f172a]"
                 dangerouslySetInnerHTML={{ __html: svgCaptcha.svg }}
               />
             )}
             <input
               type="text"
-              placeholder="Enter CAPTCHA text"
+              placeholder={t.enterCaptcha}
               value={captchaInput}
               onChange={(e) => setCaptchaInput(e.target.value)}
-              className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-center text-sm tracking-widest text-white uppercase focus:outline-none focus:border-electro-accent"
+              className="w-full bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-center text-sm tracking-widest text-[var(--text-primary)] uppercase focus:outline-none focus:border-emerald-500"
               maxLength={6}
             />
           </div>
@@ -194,7 +196,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onSuccess }) => {
               key={digit}
               type="button"
               onClick={() => handleKeyPress(digit)}
-              className="w-full aspect-square rounded-2xl bg-slate-800/60 hover:bg-slate-700/80 active:scale-95 border border-slate-700/40 text-xl font-semibold text-white flex items-center justify-center transition-all shadow-sm"
+              className="w-full aspect-square rounded-2xl bg-[var(--card-sub)] hover:bg-emerald-500/10 active:scale-95 border border-[var(--card-sub-border)] text-xl font-semibold text-[var(--text-primary)] flex items-center justify-center transition-all shadow-sm"
             >
               {digit}
             </button>
@@ -202,21 +204,21 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onSuccess }) => {
           <button
             type="button"
             onClick={handleClear}
-            className="w-full aspect-square rounded-2xl bg-slate-800/30 hover:bg-slate-800/60 active:scale-95 border border-slate-700/20 text-xs font-semibold text-slate-400 flex items-center justify-center transition-all"
+            className="w-full aspect-square rounded-2xl bg-[var(--card-sub)] hover:bg-slate-200 dark:hover:bg-slate-700 active:scale-95 border border-[var(--card-sub-border)] text-xs font-semibold text-slate-500 dark:text-slate-400 flex items-center justify-center transition-all"
           >
-            CLEAR
+            {t.clear}
           </button>
           <button
             type="button"
             onClick={() => handleKeyPress('0')}
-            className="w-full aspect-square rounded-2xl bg-slate-800/60 hover:bg-slate-700/80 active:scale-95 border border-slate-700/40 text-xl font-semibold text-white flex items-center justify-center transition-all shadow-sm"
+            className="w-full aspect-square rounded-2xl bg-[var(--card-sub)] hover:bg-emerald-500/10 active:scale-95 border border-[var(--card-sub-border)] text-xl font-semibold text-[var(--text-primary)] flex items-center justify-center transition-all shadow-sm"
           >
             0
           </button>
           <button
             type="button"
             onClick={handleDelete}
-            className="w-full aspect-square rounded-2xl bg-slate-800/30 hover:bg-slate-800/60 active:scale-95 border border-slate-700/20 text-sm font-semibold text-slate-400 flex items-center justify-center transition-all"
+            className="w-full aspect-square rounded-2xl bg-[var(--card-sub)] hover:bg-slate-200 dark:hover:bg-slate-700 active:scale-95 border border-[var(--card-sub-border)] text-sm font-semibold text-slate-500 dark:text-slate-400 flex items-center justify-center transition-all"
           >
             ⌫
           </button>
@@ -228,10 +230,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onSuccess }) => {
             type="button"
             disabled={loading || pin.length !== 6}
             onClick={() => submitLogin()}
-            className="w-full mt-2 py-3 rounded-2xl bg-electro-accent text-slate-950 font-bold text-sm tracking-wide hover:brightness-110 active:scale-[0.98] transition-all disabled:opacity-50 flex items-center justify-center gap-2 shadow-lg shadow-electro-accent/20"
+            className="w-full mt-2 py-3 rounded-2xl bg-emerald-500 text-slate-950 font-bold text-sm tracking-wide hover:bg-emerald-400 active:scale-[0.98] transition-all disabled:opacity-50 flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/20"
           >
             <KeyRound className="w-4 h-4" />
-            {loading ? 'Verifying...' : 'Unlock Vehicle'}
+            {loading ? t.verifying : t.unlockVehicle}
           </button>
         )}
       </div>
