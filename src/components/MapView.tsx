@@ -1,7 +1,7 @@
 'use client';
 
-import React, { useEffect, useRef, useState, useCallback } from 'react';
-import { Map, Marker, AttributionControl, LngLatBounds, GeoJSONSource } from 'maplibre-gl';
+import React, { useEffect, useRef, useState } from 'react';
+import { Map, Marker, AttributionControl } from 'maplibre-gl';
 import type { Feature, LineString } from 'geojson';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { CarTelemetry, DriveRoutePoint } from '@/lib/types';
@@ -38,16 +38,20 @@ export const MapView: React.FC<MapViewProps> = ({
 
   const [mapLoaded, setMapLoaded] = useState(false);
 
-  // Helper to render or update Route Polyline & Waypoints
-  const renderRoute = useCallback(() => {
+  // Keep latest points in a ref for style change events
+  const pointsRef = useRef<DriveRoutePoint[] | null>(selectedDrivePoints);
+  pointsRef.current = selectedDrivePoints;
+
+  // Clean and render Route Polyline & Waypoints
+  const renderRouteLayer = () => {
     const map = mapRef.current;
-    if (!map || !map.isStyleLoaded()) return;
+    if (!map || !mapLoaded) return;
 
     const sourceId = 'drive-route-source';
     const layerId = 'drive-route-line';
     const casingLayerId = 'drive-route-casing';
 
-    // 1. Remove existing route waypoint markers
+    // 1. Remove previous markers
     if (startMarkerRef.current) {
       startMarkerRef.current.remove();
       startMarkerRef.current = null;
@@ -57,15 +61,29 @@ export const MapView: React.FC<MapViewProps> = ({
       endMarkerRef.current = null;
     }
 
-    // 2. Clear layer if no points
-    if (!selectedDrivePoints || selectedDrivePoints.length === 0) {
+    // 2. Remove existing layers & source to guarantee fresh setup
+    try {
       if (map.getLayer(layerId)) map.removeLayer(layerId);
       if (map.getLayer(casingLayerId)) map.removeLayer(casingLayerId);
       if (map.getSource(sourceId)) map.removeSource(sourceId);
-      return;
+    } catch (e) {
+      console.warn('Layer cleanup warning:', e);
     }
 
-    const coordinates = selectedDrivePoints.map((p) => [p.longitude, p.latitude]);
+    const points = pointsRef.current;
+    if (!points || points.length === 0) return;
+
+    // Filter valid coordinate pairs [lng, lat]
+    const coordinates: [number, number][] = [];
+    for (const p of points) {
+      const lng = Number(p.longitude);
+      const lat = Number(p.latitude);
+      if (!isNaN(lng) && !isNaN(lat) && (lng !== 0 || lat !== 0)) {
+        coordinates.push([lng, lat]);
+      }
+    }
+
+    if (coordinates.length === 0) return;
 
     const geojsonData: Feature<LineString> = {
       type: 'Feature',
@@ -76,17 +94,14 @@ export const MapView: React.FC<MapViewProps> = ({
       },
     };
 
-    // 3. Update or Add Source & Layers
-    const existingSource = map.getSource(sourceId) as GeoJSONSource | undefined;
-    if (existingSource) {
-      existingSource.setData(geojsonData);
-    } else {
+    // 3. Add Source & Layers on top
+    try {
       map.addSource(sourceId, {
         type: 'geojson',
         data: geojsonData,
       });
 
-      // Outer glow / casing
+      // Dark contrast casing
       map.addLayer({
         id: casingLayerId,
         type: 'line',
@@ -96,13 +111,13 @@ export const MapView: React.FC<MapViewProps> = ({
           'line-cap': 'round',
         },
         paint: {
-          'line-color': '#0f172a',
+          'line-color': '#020617',
           'line-width': 8,
-          'line-opacity': 0.8,
+          'line-opacity': 0.85,
         },
       });
 
-      // Inner electric line
+      // Neon green route path
       map.addLayer({
         id: layerId,
         type: 'line',
@@ -112,53 +127,67 @@ export const MapView: React.FC<MapViewProps> = ({
           'line-cap': 'round',
         },
         paint: {
-          'line-color': '#10b981',
+          'line-color': '#00f0aa',
           'line-width': 5,
-          'line-opacity': 0.95,
+          'line-opacity': 1.0,
         },
       });
+    } catch (err) {
+      console.error('Error creating route layers:', err);
     }
 
-    // 4. Add Start (🟢 A) & Finish (🏁 B) markers
-    if (coordinates.length > 0) {
-      const startCoord = coordinates[0] as [number, number];
-      const endCoord = coordinates[coordinates.length - 1] as [number, number];
+    // 4. Place Waypoint A (Start) & B (End)
+    const startCoord = coordinates[0];
+    const endCoord = coordinates[coordinates.length - 1];
 
-      // Start Marker (Origin)
-      const startEl = document.createElement('div');
-      startEl.className = 'w-7 h-7 rounded-full bg-emerald-500 text-slate-950 font-black text-xs flex items-center justify-center border-2 border-white shadow-xl';
-      startEl.innerText = 'A';
-      startMarkerRef.current = new Marker({ element: startEl }).setLngLat(startCoord).addTo(map);
+    const startEl = document.createElement('div');
+    startEl.className = 'w-7 h-7 rounded-full bg-emerald-500 text-slate-950 font-black text-xs flex items-center justify-center border-2 border-white shadow-2xl';
+    startEl.innerText = 'A';
+    startMarkerRef.current = new Marker({ element: startEl }).setLngLat(startCoord).addTo(map);
 
-      // End Marker (Destination)
-      if (coordinates.length > 1) {
-        const endEl = document.createElement('div');
-        endEl.className = 'w-7 h-7 rounded-full bg-cyan-500 text-slate-950 font-black text-xs flex items-center justify-center border-2 border-white shadow-xl';
-        endEl.innerText = 'B';
-        endMarkerRef.current = new Marker({ element: endEl }).setLngLat(endCoord).addTo(map);
-      }
-    }
-
-    // 5. Smoothly fit map bounds to the route
     if (coordinates.length > 1) {
-      const bounds = coordinates.reduce(
-        (acc, coord) => acc.extend(coord as [number, number]),
-        new LngLatBounds(coordinates[0] as [number, number], coordinates[0] as [number, number])
-      );
-      map.fitBounds(bounds, {
-        padding: { top: 90, bottom: 120, left: 60, right: 60 },
-        maxZoom: 16,
-        duration: 1200,
-      });
+      const endEl = document.createElement('div');
+      endEl.className = 'w-7 h-7 rounded-full bg-cyan-400 text-slate-950 font-black text-xs flex items-center justify-center border-2 border-white shadow-2xl';
+      endEl.innerText = 'B';
+      endMarkerRef.current = new Marker({ element: endEl }).setLngLat(endCoord).addTo(map);
     }
-  }, [selectedDrivePoints]);
+
+    // 5. Fit Bounds safely
+    let minLng = Infinity, maxLng = -Infinity, minLat = Infinity, maxLat = -Infinity;
+    for (const [lng, lat] of coordinates) {
+      if (lng < minLng) minLng = lng;
+      if (lng > maxLng) maxLng = lng;
+      if (lat < minLat) minLat = lat;
+      if (lat > maxLat) maxLat = lat;
+    }
+
+    if (minLng !== Infinity) {
+      // Ensure nonzero bounding box
+      const spanLng = maxLng - minLng;
+      const spanLat = maxLat - minLat;
+      const padLng = spanLng < 0.003 ? 0.002 : spanLng * 0.1;
+      const padLat = spanLat < 0.003 ? 0.002 : spanLat * 0.1;
+
+      map.fitBounds(
+        [
+          [minLng - padLng, minLat - padLat],
+          [maxLng + padLng, maxLat + padLat],
+        ],
+        {
+          padding: { top: 100, bottom: 120, left: 60, right: 60 },
+          maxZoom: 16,
+          duration: 1000,
+        }
+      );
+    }
+  };
 
   // Initialize Map
   useEffect(() => {
     if (!mapContainerRef.current) return;
 
-    const initialLng = telemetry?.longitude || 0;
-    const initialLat = telemetry?.latitude || 0;
+    const initialLng = telemetry?.longitude || -0.334194;
+    const initialLat = telemetry?.latitude || 39.465017;
     const hasCoords = initialLng !== 0 && initialLat !== 0;
 
     const map = new Map({
@@ -177,9 +206,11 @@ export const MapView: React.FC<MapViewProps> = ({
       setMapLoaded(true);
     });
 
-    // Re-render route on style load/change
+    // Re-render route on style change / reload
     map.on('styledata', () => {
-      renderRoute();
+      if (map.isStyleLoaded()) {
+        renderRouteLayer();
+      }
     });
 
     mapRef.current = map;
@@ -209,9 +240,9 @@ export const MapView: React.FC<MapViewProps> = ({
   // Update Route Polyline when selectedDrivePoints changes
   useEffect(() => {
     if (mapLoaded) {
-      renderRoute();
+      renderRouteLayer();
     }
-  }, [selectedDrivePoints, mapLoaded, renderRoute]);
+  }, [selectedDrivePoints, mapLoaded]);
 
   // Handle Vehicle Marker & Live Telemetry Updates
   useEffect(() => {
