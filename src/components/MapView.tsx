@@ -1,8 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState, useCallback } from 'react';
-import { Map, Marker, AttributionControl, GeoJSONSource } from 'maplibre-gl';
-import type { FeatureCollection, LineString } from 'geojson';
+import { Map, Marker, AttributionControl } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { CarTelemetry, DriveRoutePoint } from '@/lib/types';
 import { Translations } from '@/lib/i18n';
@@ -18,10 +17,6 @@ interface MapViewProps {
   t: Translations;
 }
 
-const ROUTE_SOURCE_ID = 'drive-route-source';
-const ROUTE_LINE_ID = 'drive-route-line';
-const ROUTE_CASING_ID = 'drive-route-casing';
-
 export const MapView: React.FC<MapViewProps> = ({
   telemetry,
   selectedDrivePoints,
@@ -33,72 +28,47 @@ export const MapView: React.FC<MapViewProps> = ({
 }) => {
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<Map | null>(null);
-  
+
+  // SVG Overlay refs for high-performance, crash-proof route polyline
+  const routePathRef = useRef<SVGPathElement | null>(null);
+  const casingPathRef = useRef<SVGPathElement | null>(null);
+
+  // Coordinate pairs in [lng, lat] format
+  const coordinatesRef = useRef<[number, number][]>([]);
+
+  // Markers
   const carMarkerRef = useRef<Marker | null>(null);
   const carMarkerElRef = useRef<HTMLDivElement | null>(null);
-
   const startMarkerRef = useRef<Marker | null>(null);
   const endMarkerRef = useRef<Marker | null>(null);
 
   const [mapLoaded, setMapLoaded] = useState(false);
 
-  // Keep latest points in a ref for style change events
-  const pointsRef = useRef<DriveRoutePoint[] | null>(selectedDrivePoints);
-  pointsRef.current = selectedDrivePoints;
-
-  // Helper to ensure route source & layers are present in MapLibre
-  const addRouteLayers = (map: Map) => {
-    try {
-      if (!map.getSource(ROUTE_SOURCE_ID)) {
-        map.addSource(ROUTE_SOURCE_ID, {
-          type: 'geojson',
-          data: {
-            type: 'FeatureCollection',
-            features: [],
-          },
-        });
-      }
-
-      if (!map.getLayer(ROUTE_CASING_ID)) {
-        map.addLayer({
-          id: ROUTE_CASING_ID,
-          type: 'line',
-          source: ROUTE_SOURCE_ID,
-          layout: {
-            'line-join': 'round',
-            'line-cap': 'round',
-          },
-          paint: {
-            'line-color': '#020617',
-            'line-width': 8,
-            'line-opacity': 0.85,
-          },
-        });
-      }
-
-      if (!map.getLayer(ROUTE_LINE_ID)) {
-        map.addLayer({
-          id: ROUTE_LINE_ID,
-          type: 'line',
-          source: ROUTE_SOURCE_ID,
-          layout: {
-            'line-join': 'round',
-            'line-cap': 'round',
-          },
-          paint: {
-            'line-color': '#10b981',
-            'line-width': 5,
-            'line-opacity': 1.0,
-          },
-        });
-      }
-    } catch (e) {
-      console.warn('Map route layer registration error:', e);
+  // Function to project GPS coordinates onto the SVG canvas
+  const updateSvgPath = useCallback(() => {
+    const map = mapRef.current;
+    const coords = coordinatesRef.current;
+    if (!map || !coords || coords.length === 0) {
+      if (routePathRef.current) routePathRef.current.setAttribute('d', '');
+      if (casingPathRef.current) casingPathRef.current.setAttribute('d', '');
+      return;
     }
-  };
 
-  // Helper to update the route path data and waypoint markers
-  const updateRouteData = useCallback(() => {
+    let d = '';
+    for (let i = 0; i < coords.length; i++) {
+      const p = map.project(coords[i]);
+      // Avoid NaN or extreme values
+      if (!isNaN(p.x) && !isNaN(p.y)) {
+        d += (i === 0 ? 'M' : 'L') + (Math.round(p.x * 10) / 10) + ',' + (Math.round(p.y * 10) / 10) + ' ';
+      }
+    }
+
+    if (routePathRef.current) routePathRef.current.setAttribute('d', d);
+    if (casingPathRef.current) casingPathRef.current.setAttribute('d', d);
+  }, []);
+
+  // Update Route and Waypoints when selectedDrivePoints changes
+  useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
 
@@ -112,73 +82,46 @@ export const MapView: React.FC<MapViewProps> = ({
       endMarkerRef.current = null;
     }
 
-    const points = pointsRef.current;
-
-    // If no points, clear geojson data
-    if (!points || points.length === 0) {
-      addRouteLayers(map);
-      const source = map.getSource(ROUTE_SOURCE_ID) as GeoJSONSource | undefined;
-      if (source) {
-        source.setData({
-          type: 'FeatureCollection',
-          features: [],
-        });
-      }
+    // 2. Parse coordinates
+    if (!selectedDrivePoints || selectedDrivePoints.length === 0) {
+      coordinatesRef.current = [];
+      updateSvgPath();
       return;
     }
 
-    // Filter valid coordinate pairs [lng, lat]
-    const coordinates: [number, number][] = [];
-    for (const p of points) {
+    const validCoords: [number, number][] = [];
+    for (const p of selectedDrivePoints) {
       const lng = Number(p.longitude);
       const lat = Number(p.latitude);
       if (!isNaN(lng) && !isNaN(lat) && (lng !== 0 || lat !== 0)) {
-        coordinates.push([lng, lat]);
+        validCoords.push([lng, lat]);
       }
     }
 
-    if (coordinates.length === 0) return;
+    coordinatesRef.current = validCoords;
+    updateSvgPath();
 
-    const geojsonData: FeatureCollection<LineString> = {
-      type: 'FeatureCollection',
-      features: [
-        {
-          type: 'Feature',
-          properties: {},
-          geometry: {
-            type: 'LineString',
-            coordinates,
-          },
-        },
-      ],
-    };
+    if (validCoords.length === 0) return;
 
-    // 2. Ensure layers exist and set data directly
-    addRouteLayers(map);
-    const source = map.getSource(ROUTE_SOURCE_ID) as GeoJSONSource | undefined;
-    if (source) {
-      source.setData(geojsonData);
-    }
-
-    // 3. Place Waypoint A (Start) & B (End)
-    const startCoord = coordinates[0];
-    const endCoord = coordinates[coordinates.length - 1];
+    // 3. Create Waypoint A (Start) and B (Destination)
+    const startCoord = validCoords[0];
+    const endCoord = validCoords[validCoords.length - 1];
 
     const startEl = document.createElement('div');
-    startEl.className = 'w-7 h-7 rounded-full bg-emerald-500 text-slate-950 font-black text-xs flex items-center justify-center border-2 border-white shadow-2xl select-none pointer-events-none';
+    startEl.className = 'w-7 h-7 rounded-full bg-emerald-500 text-slate-950 font-black text-xs flex items-center justify-center border-2 border-white shadow-2xl select-none pointer-events-none transform -translate-x-1/2 -translate-y-1/2';
     startEl.innerText = 'A';
     startMarkerRef.current = new Marker({ element: startEl }).setLngLat(startCoord).addTo(map);
 
-    if (coordinates.length > 1) {
+    if (validCoords.length > 1) {
       const endEl = document.createElement('div');
-      endEl.className = 'w-7 h-7 rounded-full bg-cyan-400 text-slate-950 font-black text-xs flex items-center justify-center border-2 border-white shadow-2xl select-none pointer-events-none';
+      endEl.className = 'w-7 h-7 rounded-full bg-cyan-400 text-slate-950 font-black text-xs flex items-center justify-center border-2 border-white shadow-2xl select-none pointer-events-none transform -translate-x-1/2 -translate-y-1/2';
       endEl.innerText = 'B';
       endMarkerRef.current = new Marker({ element: endEl }).setLngLat(endCoord).addTo(map);
     }
 
-    // 4. Fit Bounds safely
+    // 4. Smoothly fit bounds
     let minLng = Infinity, maxLng = -Infinity, minLat = Infinity, maxLat = -Infinity;
-    for (const [lng, lat] of coordinates) {
+    for (const [lng, lat] of validCoords) {
       if (lng < minLng) minLng = lng;
       if (lng > maxLng) maxLng = lng;
       if (lat < minLat) minLat = lat;
@@ -203,7 +146,7 @@ export const MapView: React.FC<MapViewProps> = ({
         }
       );
     }
-  }, []);
+  }, [selectedDrivePoints, updateSvgPath]);
 
   // Initialize Map
   useEffect(() => {
@@ -226,16 +169,16 @@ export const MapView: React.FC<MapViewProps> = ({
     map.addControl(new AttributionControl({ compact: true }), 'top-left');
 
     map.on('load', () => {
-      addRouteLayers(map);
       setMapLoaded(true);
-      updateRouteData();
+      updateSvgPath();
     });
 
-    // Re-bind layers whenever the map style finishes loading
-    map.on('styledata', () => {
-      addRouteLayers(map);
-      updateRouteData();
-    });
+    // Sync SVG path with map movement
+    map.on('move', updateSvgPath);
+    map.on('zoom', updateSvgPath);
+    map.on('rotate', updateSvgPath);
+    map.on('pitch', updateSvgPath);
+    map.on('resize', updateSvgPath);
 
     mapRef.current = map;
 
@@ -261,17 +204,10 @@ export const MapView: React.FC<MapViewProps> = ({
     });
   }, [pitch3D]);
 
-  // Update Route Polyline when selectedDrivePoints changes
-  useEffect(() => {
-    if (mapLoaded) {
-      updateRouteData();
-    }
-  }, [selectedDrivePoints, mapLoaded, updateRouteData]);
-
   // Handle Vehicle Marker & Live Telemetry Updates
   useEffect(() => {
     if (!mapRef.current || !mapLoaded || !telemetry) return;
-    if (telemetry.latitude === 0 && telemetry.longitude === 0) return;
+    if (!telemetry.latitude || !telemetry.longitude || (telemetry.latitude === 0 && telemetry.longitude === 0)) return;
 
     const lngLat: [number, number] = [telemetry.longitude, telemetry.latitude];
 
@@ -303,12 +239,12 @@ export const MapView: React.FC<MapViewProps> = ({
 
       let glowColor = 'rgba(16, 185, 129, 0.4)';
       let badgeBg = 'bg-emerald-500 text-slate-950';
-      let statusText = `${telemetry.speed} km/h`;
+      let statusText = `${telemetry.speed || 0} km/h`;
 
       if (isCharging) {
         glowColor = 'rgba(6, 182, 212, 0.4)';
         badgeBg = 'bg-cyan-400 text-slate-950';
-        statusText = `${telemetry.chargerPower} kW`;
+        statusText = `${telemetry.chargerPower || 0} kW`;
       } else if (isAsleep) {
         glowColor = 'rgba(100, 116, 139, 0.3)';
         badgeBg = 'bg-slate-700 text-slate-200';
@@ -322,10 +258,10 @@ export const MapView: React.FC<MapViewProps> = ({
       carMarkerElRef.current.innerHTML = `
         <div class="relative flex flex-col items-center justify-center transform -translate-x-1/2 -translate-y-1/2">
           <!-- Live pulse ring -->
-          <div class="absolute w-14 h-14 rounded-full animate-ping opacity-30" style="background-color: ${glowColor};"></div>
+          <div class="absolute w-14 h-14 rounded-full animate-ping opacity-30 pointer-events-none" style="background-color: ${glowColor};"></div>
           
           <!-- Heading direction indicator -->
-          <div class="w-12 h-12 rounded-full flex items-center justify-center relative shadow-2xl transition-transform duration-300" style="transform: rotate(${telemetry.heading}deg);">
+          <div class="w-12 h-12 rounded-full flex items-center justify-center relative shadow-2xl transition-transform duration-300" style="transform: rotate(${telemetry.heading || 0}deg);">
             <!-- Car body representation -->
             <div class="w-8 h-12 bg-slate-900 border-2 border-slate-300/80 rounded-xl shadow-lg flex flex-col items-center justify-between p-1 relative overflow-hidden">
               <div class="w-5 h-2 bg-slate-700/80 rounded-t-md"></div>
@@ -361,7 +297,36 @@ export const MapView: React.FC<MapViewProps> = ({
         duration: 1000,
       });
     }
-  }, [telemetry, mapLoaded, followCar, selectedDrivePoints, t]);
+  }, [telemetry, mapLoaded, followCar, selectedDrivePoints, onCarClick, t]);
 
-  return <div ref={mapContainerRef} className="w-full h-full min-h-screen relative" />;
+  return (
+    <div className="relative w-full h-full min-h-screen">
+      {/* Map Container */}
+      <div ref={mapContainerRef} className="w-full h-full min-h-screen" />
+
+      {/* Hardware-Accelerated High-Performance SVG Route Overlay */}
+      <svg className="absolute inset-0 w-full h-full pointer-events-none z-10 overflow-hidden">
+        {/* Dark casing outline */}
+        <path
+          ref={casingPathRef}
+          fill="none"
+          stroke="#020617"
+          strokeWidth="8"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          opacity="0.85"
+        />
+        {/* Vibrant Emerald Electric Line */}
+        <path
+          ref={routePathRef}
+          fill="none"
+          stroke="#10b981"
+          strokeWidth="4.5"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          opacity="1.0"
+        />
+      </svg>
+    </div>
+  );
 };
