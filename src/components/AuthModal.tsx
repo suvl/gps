@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback } from 'react';
-import { Lock, ShieldAlert, RefreshCw, KeyRound, AlertCircle } from 'lucide-react';
+import { Lock, ShieldAlert, RefreshCw, KeyRound, AlertCircle, ArrowRight } from 'lucide-react';
 import { Translations } from '@/lib/i18n';
 
 interface AuthModalProps {
@@ -55,13 +55,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onSuccess, t }) => {
   }, [fetchAuthStatus]);
 
   const handleKeyPress = (num: string) => {
-    if (pin.length < 6) {
-      const nextPin = pin + num;
-      setPin(nextPin);
+    if (pin.length < 12) {
+      setPin((prev) => prev + num);
       setError(null);
-      if (nextPin.length === 6 && !requiresCaptcha) {
-        submitLogin(nextPin);
-      }
     }
   };
 
@@ -76,7 +72,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onSuccess, t }) => {
   };
 
   const submitLogin = async (pinToSubmit = pin) => {
-    if (pinToSubmit.length !== 6) {
+    if (pinToSubmit.length < 4) {
       setError(t.pinLengthError);
       return;
     }
@@ -119,6 +115,32 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onSuccess, t }) => {
     }
   };
 
+  // Support physical keyboard typing
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (requiresCaptcha && captchaType === 'svg' && document.activeElement?.tagName === 'INPUT') {
+        return;
+      }
+      if (/^[0-9]$/.test(e.key)) {
+        handleKeyPress(e.key);
+      } else if (e.key === 'Backspace') {
+        handleDelete();
+      } else if (e.key === 'Escape') {
+        handleClear();
+      } else if (e.key === 'Enter') {
+        if (pin.length >= 4) {
+          submitLogin();
+        }
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [pin, requiresCaptcha, captchaType, submitLogin]);
+
+  // Determine number of dot slots to display (min 4, or pin length if greater)
+  const displaySlots = Math.max(4, pin.length);
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 dark:bg-black/80 backdrop-blur-md p-4">
       <div className="w-full max-w-sm bg-[var(--card-bg)] border border-[var(--card-border)] rounded-3xl p-6 shadow-2xl text-[var(--text-primary)] flex flex-col items-center">
@@ -128,27 +150,40 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onSuccess, t }) => {
         </div>
 
         <h1 className="text-xl font-bold tracking-wide">{t.vehicleSecurity}</h1>
-        <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 mb-6 text-center">
+        <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 mb-5 text-center">
           {requiresCaptcha
             ? t.securityCheckRequired
             : t.enterPin}
         </p>
 
-        {/* 6-dot PIN indicator */}
-        <div className="flex items-center gap-3 mb-6">
-          {[...Array(6)].map((_, i) => {
-            const filled = i < pin.length;
-            return (
-              <div
-                key={i}
-                className={`w-4 h-4 rounded-full transition-all duration-200 ${
-                  filled
-                    ? 'bg-emerald-500 scale-110 shadow-md shadow-emerald-500/50'
-                    : 'border border-slate-300 dark:border-slate-600 bg-slate-200/50 dark:bg-slate-800/40'
-                }`}
-              />
-            );
-          })}
+        {/* Dynamic PIN Indicator */}
+        <div className="flex items-center justify-center gap-2.5 mb-5 min-h-[28px] px-3 py-1.5 rounded-2xl bg-[var(--card-sub)] border border-[var(--card-sub-border)]">
+          {pin.length === 0 ? (
+            <div className="flex items-center gap-2">
+              {[0, 1, 2, 3].map((i) => (
+                <div
+                  key={i}
+                  className="w-3.5 h-3.5 rounded-full border border-dashed border-slate-400 dark:border-slate-600 opacity-60"
+                />
+              ))}
+            </div>
+          ) : (
+            <div className="flex items-center gap-2 flex-wrap justify-center">
+              {[...Array(displaySlots)].map((_, i) => {
+                const filled = i < pin.length;
+                return (
+                  <div
+                    key={i}
+                    className={`w-3.5 h-3.5 rounded-full transition-all duration-150 ${
+                      filled
+                        ? 'bg-emerald-500 scale-110 shadow-md shadow-emerald-500/50'
+                        : 'border border-slate-300 dark:border-slate-600 bg-slate-200/50 dark:bg-slate-800/40'
+                    }`}
+                  />
+                );
+              })}
+            </div>
+          )}
         </div>
 
         {/* Error message */}
@@ -224,18 +259,21 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onSuccess, t }) => {
           </button>
         </div>
 
-        {/* Submit button when captcha is required */}
-        {requiresCaptcha && (
-          <button
-            type="button"
-            disabled={loading || pin.length !== 6}
-            onClick={() => submitLogin()}
-            className="w-full mt-2 py-3 rounded-2xl bg-emerald-500 text-slate-950 font-bold text-sm tracking-wide hover:bg-emerald-400 active:scale-[0.98] transition-all disabled:opacity-50 flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/20"
-          >
+        {/* Submit / Unlock button */}
+        <button
+          type="button"
+          disabled={loading || pin.length < 4}
+          onClick={() => submitLogin()}
+          className="w-full max-w-[260px] py-3.5 rounded-2xl bg-emerald-500 text-slate-950 font-bold text-sm tracking-wide hover:bg-emerald-400 active:scale-[0.98] transition-all disabled:opacity-40 disabled:pointer-events-none flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/20 cursor-pointer"
+        >
+          {loading ? (
+            <div className="w-5 h-5 border-2 border-slate-950 border-t-transparent rounded-full animate-spin" />
+          ) : (
             <KeyRound className="w-4 h-4" />
-            {loading ? t.verifying : t.unlockVehicle}
-          </button>
-        )}
+          )}
+          <span>{loading ? t.verifying : t.unlockVehicle}</span>
+          {!loading && <ArrowRight className="w-4 h-4 ml-1 opacity-70" />}
+        </button>
       </div>
     </div>
   );
