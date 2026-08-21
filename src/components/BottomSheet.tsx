@@ -1,12 +1,11 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import { 
   Activity, 
   Route, 
   Zap, 
   ChevronUp, 
-  ChevronDown,
   ChevronsDown,
   Minimize2,
   Maximize2
@@ -42,13 +41,68 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
   onRefreshHistory,
   t,
 }) => {
-  // Default to collapsed as requested by user
+  // Default to collapsed
   const [sheetState, setSheetState] = useState<SheetState>('collapsed');
   const [activeTab, setActiveTab] = useState<TabType>('live');
+  const [isDragging, setIsDragging] = useState(false);
 
-  const handleHeaderClick = () => {
-    if (sheetState === 'collapsed') {
-      setSheetState('half');
+  // Gesture tracking refs
+  const touchStartY = useRef<number | null>(null);
+  const touchStartTime = useRef<number>(0);
+  const currentDeltaY = useRef<number>(0);
+
+  const handleTouchStart = (e: React.TouchEvent | React.PointerEvent) => {
+    const clientY = 'touches' in e ? e.touches[0].clientY : e.clientY;
+    touchStartY.current = clientY;
+    touchStartTime.current = Date.now();
+    currentDeltaY.current = 0;
+    setIsDragging(true);
+  };
+
+  const handleTouchMove = (e: React.TouchEvent | React.PointerEvent) => {
+    if (touchStartY.current === null) return;
+    const clientY = 'touches' in e ? e.touches[0].clientY : e.clientY;
+    currentDeltaY.current = clientY - touchStartY.current;
+  };
+
+  const handleTouchEnd = () => {
+    if (touchStartY.current === null) {
+      setIsDragging(false);
+      return;
+    }
+
+    const deltaY = currentDeltaY.current;
+    const duration = Date.now() - touchStartTime.current;
+    const velocity = Math.abs(deltaY) / Math.max(1, duration);
+
+    // Reset touch refs
+    touchStartY.current = null;
+    setIsDragging(false);
+
+    // 1. If it was a quick tap (< 300ms and small displacement < 10px) -> Toggle
+    if (Math.abs(deltaY) < 10 && duration < 300) {
+      setSheetState((prev) => (prev === 'collapsed' ? 'half' : 'collapsed'));
+      return;
+    }
+
+    // 2. Swiping Up (negative deltaY)
+    if (deltaY < -35 || (velocity > 0.5 && deltaY < -15)) {
+      if (sheetState === 'collapsed') {
+        setSheetState('half');
+      } else if (sheetState === 'half') {
+        setSheetState('full');
+      }
+      return;
+    }
+
+    // 3. Swiping Down (positive deltaY)
+    if (deltaY > 35 || (velocity > 0.5 && deltaY > 15)) {
+      if (sheetState === 'full') {
+        setSheetState('half');
+      } else {
+        setSheetState('collapsed');
+      }
+      return;
     }
   };
 
@@ -92,7 +146,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
   if (!telemetry) {
     return (
       <div className="fixed bottom-0 inset-x-0 z-40 bg-[var(--card-bg)] border-t border-[var(--card-border)] p-4 rounded-t-[32px] text-center text-slate-400 text-xs shadow-2xl backdrop-blur-2xl">
-        <div className="w-10 h-1 bg-slate-500/50 rounded-full mx-auto mb-3" />
+        <div className="w-10 h-1.5 bg-slate-500/50 rounded-full mx-auto mb-3" />
         {t.connectingTelemetry}
       </div>
     );
@@ -113,15 +167,28 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
     <div
       className={`fixed bottom-0 inset-x-0 z-40 bg-[var(--card-bg)] backdrop-blur-2xl border-t border-[var(--card-border)] rounded-t-[32px] sm:rounded-t-[36px] shadow-2xl transition-all duration-300 ease-out flex flex-col ${getHeightClass()} max-w-2xl mx-auto`}
     >
-      {/* Drag Handle & Header Bar */}
+      {/* Drag Handle & Header Bar with Touch & Pointer Drag Listeners */}
       <div
-        onClick={handleHeaderClick}
-        className="w-full pt-2.5 pb-2 px-5 flex flex-col items-center cursor-pointer select-none flex-shrink-0"
+        onTouchStart={handleTouchStart}
+        onTouchMove={handleTouchMove}
+        onTouchEnd={handleTouchEnd}
+        onPointerDown={handleTouchStart}
+        onPointerMove={handleTouchMove}
+        onPointerUp={handleTouchEnd}
+        style={{ touchAction: 'none' }}
+        className="w-full pt-3 pb-2 px-5 flex flex-col items-center cursor-grab active:cursor-grabbing select-none flex-shrink-0"
       >
-        <div className="w-12 h-1.5 bg-slate-400/60 dark:bg-slate-600/80 rounded-full mb-2 hover:bg-emerald-400 transition-colors" />
+        {/* Visual Drag Handle Bar — with expanded touch zone */}
+        <div className="py-1 px-4 flex items-center justify-center -mt-1 mb-1.5">
+          <div className={`w-14 h-1.5 rounded-full transition-all duration-200 ${
+            isDragging 
+              ? 'bg-emerald-500 w-16 scale-110 shadow-md shadow-emerald-500/40' 
+              : 'bg-slate-400/80 dark:bg-slate-600/90 hover:bg-emerald-400'
+          }`} />
+        </div>
 
         {/* Collapsed / Header Summary Bar */}
-        <div className="w-full flex items-center justify-between">
+        <div className="w-full flex items-center justify-between pointer-events-auto">
           <div className="flex items-center gap-2.5">
             <div className={`w-3 h-3 rounded-full flex-shrink-0 ${
               isDriving ? 'bg-emerald-400 animate-ping' : isCharging ? 'bg-cyan-400 animate-pulse' : 'bg-slate-400 dark:bg-slate-500'
