@@ -50,6 +50,8 @@ export interface CarTelemetry {
   geofence: string | null;
   since: string | null;
   updatedAt: string;
+  activeViewers?: number;
+  portalLocked?: boolean;
 }
 
 export interface DriveSummary {
@@ -59,6 +61,7 @@ export interface DriveSummary {
   durationMin: number;
   distanceKm: number;
   speedMax: number;
+  speedAvg: number | null;
   powerMax: number;
   powerMin: number;
   startAddress: string;
@@ -98,6 +101,11 @@ export interface DriveRoutePoint {
 
 export interface AuthSession {
   authenticated: boolean;
+  role?: 'master' | 'normal' | null;
+  portalLocked?: boolean;
   pinId?: string;
   expiresAt?: number;
 }
+
+export type OrientationMode = 'north' | 'car';
+

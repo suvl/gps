@@ -24,7 +24,7 @@ declare global {
 }
 
 interface AuthModalProps {
-  onSuccess: () => void;
+  onSuccess: (authData?: { role?: 'master' | 'normal' | null; portalLocked?: boolean }) => void;
   t: Translations;
 }
 
@@ -47,7 +47,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onSuccess, t }) => {
       const res = await fetch('/api/auth/check');
       const data = await res.json();
       if (data.authenticated) {
-        onSuccess();
+        onSuccess({ role: data.role, portalLocked: data.portalLocked });
         return;
       }
       setRequiresCaptcha(data.requiresCaptcha);
@@ -213,7 +213,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onSuccess, t }) => {
 
       const data = await res.json();
       if (data.success) {
-        onSuccess();
+        onSuccess({ role: data.role, portalLocked: data.portalLocked });
       } else {
         setError(data.error || t.incorrectPin);
         setPin('');

@@ -1,9 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getClientIp, getFailedAttempts, isAuthenticated } from '@/lib/auth';
+import { getClientIp, getFailedAttempts, getCurrentSession, getPortalLocked } from '@/lib/auth';
 
 export async function GET(req: NextRequest) {
   const ip = getClientIp(req);
-  const authed = await isAuthenticated();
+  const session = await getCurrentSession();
+  const authed = session !== null;
+  const role = session?.role || null;
+  const portalLocked = getPortalLocked();
   const failedAttempts = getFailedAttempts(ip);
   const requiresCaptcha = failedAttempts >= 3;
 
@@ -20,6 +23,8 @@ export async function GET(req: NextRequest) {
 
   return NextResponse.json({
     authenticated: authed,
+    role,
+    portalLocked,
     failedAttempts,
     requiresCaptcha,
     captchaType,

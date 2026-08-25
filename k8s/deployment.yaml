@@ -24,6 +24,12 @@ spec:
           name: http
         env:
         # App Security & PIN configuration
+        - name: MASTER_PINS
+          valueFrom:
+            secretKeyRef:
+              name: car-tracker-secret
+              key: MASTER_PINS
+              optional: true
         - name: APP_PINS
           valueFrom:
             secretKeyRef:

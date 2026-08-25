@@ -8,6 +8,7 @@ services:
     ports:
       - "3000:3000"
     environment:
+      - MASTER_PINS=1234567
       - APP_PINS=123456
       - SESSION_SECRET=change-this-secret-in-production-123456
       - DATABASE_HOST=postgresql
@@ -18,5 +19,5 @@ services:
       - MQTT_HOST=mqtt
       - MQTT_PORT=1883
       - MQTT_USERNAME=mqtt
-      - MQTT_PASSWORD=Pa$$w0rd
+      - MQTT_PASSWORD=somePass
       - MQTT_TOPIC_PREFIX=teslamate

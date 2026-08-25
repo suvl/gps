@@ -4,7 +4,8 @@ import {
   getFailedAttempts, 
   recordFailedAttempt, 
   resetFailedAttempts, 
-  isValidPin, 
+  getPinRole,
+  getPortalLocked,
   createSessionToken, 
   AUTH_COOKIE_NAME 
 } from '@/lib/auth';
@@ -57,8 +58,9 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // Validate PIN
-    if (!pin || typeof pin !== 'string' || !isValidPin(pin)) {
+    // Validate PIN & Determine Role
+    const role = pin && typeof pin === 'string' ? getPinRole(pin) : null;
+    if (!role) {
       const newFailed = recordFailedAttempt(ip);
 
       return NextResponse.json(
@@ -74,11 +76,16 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Success: Reset failed count & generate JWT session
+    // Success: Reset failed count & generate JWT session with role
     resetFailedAttempts(ip);
-    const token = await createSessionToken(pin);
+    const token = await createSessionToken(pin, role);
+    const portalLocked = getPortalLocked();
 
-    const res = NextResponse.json({ success: true });
+    const res = NextResponse.json({ 
+      success: true,
+      role,
+      portalLocked,
+    });
     res.cookies.set({
       name: AUTH_COOKIE_NAME,
       value: token,

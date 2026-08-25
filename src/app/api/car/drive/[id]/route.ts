@@ -1,11 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { isAuthenticated } from '@/lib/auth';
+import { getCurrentSession, getPortalLocked } from '@/lib/auth';
 import { getDriveRoute } from '@/lib/db';
 
 export async function GET(req: NextRequest, context: { params: Promise<{ id: string }> }) {
-  const authed = await isAuthenticated();
-  if (!authed) {
+  const session = await getCurrentSession();
+  if (!session) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+
+  if (session.role !== 'master' && getPortalLocked()) {
+    return NextResponse.json({ error: 'Site is locked, ask to unlock', locked: true }, { status: 423 });
   }
 
   const { id } = await context.params;

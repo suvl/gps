@@ -244,7 +244,26 @@ function handleIncomingMqttMessage(prefix: string, topic: string, value: string)
       break;
   }
 
+  car.activeViewers = listeners.size;
+
   // Notify listeners
+  for (const listener of listeners) {
+    try {
+      listener(carId, car);
+    } catch (e) {
+      console.error('Error in state listener:', e);
+    }
+  }
+}
+
+export function getActiveViewersCount(): number {
+  return listeners.size;
+}
+
+export function broadcastCurrentTelemetry(carId = 1) {
+  const car = liveCarStates.get(carId);
+  if (!car) return;
+  car.activeViewers = listeners.size;
   for (const listener of listeners) {
     try {
       listener(carId, car);
@@ -258,8 +277,13 @@ export function subscribeToCarTelemetry(listener: StateListener): () => void {
   // Ensure MQTT client initialized
   getMqttClient();
   listeners.add(listener);
+  // Broadcast updated viewer count to all listeners
+  broadcastCurrentTelemetry(1);
+
   return () => {
     listeners.delete(listener);
+    // Broadcast updated viewer count to remaining listeners
+    broadcastCurrentTelemetry(1);
   };
 }
 
@@ -277,5 +301,7 @@ export async function getLiveCarTelemetry(carId = 1): Promise<CarTelemetry> {
     }
   }
 
-  return state || getOrCreateCarState(carId);
+  const result = state || getOrCreateCarState(carId);
+  result.activeViewers = listeners.size;
+  return result;
 }

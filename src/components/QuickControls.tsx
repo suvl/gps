@@ -11,15 +11,19 @@ import {
   Languages,
   Sun,
   Moon,
-  Globe
+  Globe,
+  Lock,
+  Unlock
 } from 'lucide-react';
 import { Language, Translations } from '@/lib/i18n';
+import { OrientationMode } from '@/lib/types';
 
 interface QuickControlsProps {
   followCar: boolean;
   onToggleFollowCar: () => void;
-  pitch3D: boolean;
-  onTogglePitch3D: () => void;
+  orientationMode: OrientationMode;
+  onToggleOrientationMode: () => void;
+  mapBearing: number;
   onRecenter: () => void;
   mapStyleKey: string;
   onCycleMapStyle: () => void;
@@ -28,14 +32,18 @@ interface QuickControlsProps {
   onLogout: () => void;
   lang: Language;
   onToggleLanguage: () => void;
+  role?: 'master' | 'normal' | null;
+  portalLocked?: boolean;
+  onTogglePortalLock?: () => void;
   t: Translations;
 }
 
 export const QuickControls: React.FC<QuickControlsProps> = ({
   followCar,
   onToggleFollowCar,
-  pitch3D,
-  onTogglePitch3D,
+  orientationMode,
+  onToggleOrientationMode,
+  mapBearing,
   onRecenter,
   mapStyleKey,
   onCycleMapStyle,
@@ -44,6 +52,9 @@ export const QuickControls: React.FC<QuickControlsProps> = ({
   onLogout,
   lang,
   onToggleLanguage,
+  role,
+  portalLocked = false,
+  onTogglePortalLock,
   t,
 }) => {
   return (
@@ -71,6 +82,26 @@ export const QuickControls: React.FC<QuickControlsProps> = ({
         <span>{lang === 'pt' ? 'PT' : 'EN'}</span>
       </button>
 
+      {/* Map Orientation Mode Toggle (North-Up vs Car-Heading-Up) */}
+      <button
+        type="button"
+        title={orientationMode === 'north' ? t.orientNorth : t.orientVehicle}
+        onClick={onToggleOrientationMode}
+        className={`w-10 h-10 rounded-2xl flex items-center justify-center backdrop-blur-md border shadow-xl transition-all active:scale-95 relative ${
+          orientationMode === 'car'
+            ? 'bg-emerald-500/20 text-emerald-500 border-emerald-500/50 hover:bg-emerald-500/30'
+            : 'bg-[var(--card-bg)] text-slate-600 dark:text-slate-300 border-[var(--card-border)] hover:text-emerald-500'
+        }`}
+      >
+        <Compass
+          className="w-4 h-4 transition-transform duration-200"
+          style={{ transform: `rotate(${-mapBearing}deg)` }}
+        />
+        {orientationMode === 'north' && (
+          <span className="absolute text-[8px] font-black top-0.5 right-1.5 text-slate-400">N</span>
+        )}
+      </button>
+
       {/* Follow Vehicle Mode Toggle */}
       <button
         type="button"
@@ -95,20 +126,6 @@ export const QuickControls: React.FC<QuickControlsProps> = ({
         <LocateFixed className="w-4 h-4" />
       </button>
 
-      {/* 2D / 3D Toggle (Defaults to 2D) */}
-      <button
-        type="button"
-        title={t.toggle3d}
-        onClick={onTogglePitch3D}
-        className={`w-10 h-10 rounded-2xl flex items-center justify-center backdrop-blur-md border shadow-xl transition-all active:scale-95 ${
-          pitch3D
-            ? 'bg-emerald-500/20 border-emerald-500 text-emerald-500 font-black'
-            : 'bg-[var(--card-bg)] text-slate-600 dark:text-slate-300 border-[var(--card-border)] hover:text-[var(--text-primary)]'
-        }`}
-      >
-        <span className="text-xs font-black">{pitch3D ? '3D' : '2D'}</span>
-      </button>
-
       {/* Map Style & Theme Switcher */}
       <button
         type="button"
@@ -118,6 +135,22 @@ export const QuickControls: React.FC<QuickControlsProps> = ({
       >
         <Layers className="w-4 h-4" />
       </button>
+
+      {/* Master PIN Lock/Unlock Portal Toggle */}
+      {role === 'master' && (
+        <button
+          type="button"
+          title={portalLocked ? t.portalLockedTooltip : t.portalUnlockedTooltip}
+          onClick={onTogglePortalLock}
+          className={`w-10 h-10 rounded-2xl flex items-center justify-center backdrop-blur-md border shadow-xl transition-all active:scale-95 ${
+            portalLocked
+              ? 'bg-amber-500/20 text-amber-500 border-amber-500/50 hover:bg-amber-500/30'
+              : 'bg-emerald-500/20 text-emerald-500 border-emerald-500/50 hover:bg-emerald-500/30'
+          }`}
+        >
+          {portalLocked ? <Lock className="w-4 h-4" /> : <Unlock className="w-4 h-4" />}
+        </button>
+      )}
 
       {/* Lock / Logout */}
       <button

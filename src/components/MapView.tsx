@@ -3,17 +3,43 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { Map, Marker, AttributionControl } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { CarTelemetry, DriveRoutePoint } from '@/lib/types';
+import { CarTelemetry, DriveRoutePoint, OrientationMode } from '@/lib/types';
 import { Translations } from '@/lib/i18n';
 import { MAP_STYLES } from '@/styles/map-styles';
+
+/**
+ * Calculates adaptive GPS navigation zoom based on vehicle speed.
+ * - Parked / Stationary: Zoom 16.5 (detailed close-up)
+ * - Low City Speeds (15-35 km/h): Zoom ~16.0 - 15.6
+ * - Urban / Arterial (35-70 km/h): Zoom ~15.6 - 14.5
+ * - Suburban / Highways (70-110 km/h): Zoom ~14.5 - 13.2
+ * - High Speeds / Motorway (110-140+ km/h): Zoom ~13.2 - 12.0
+ */
+export function getSpeedAdaptiveZoom(speed: number | undefined | null, isDriving: boolean): number {
+  if (!isDriving || !speed || speed <= 5) {
+    return 16.5; // default parking & stopped zoom
+  }
+  if (speed <= 30) {
+    return 16.5 - ((speed - 5) / 25) * 0.8;
+  }
+  if (speed <= 70) {
+    return 15.7 - ((speed - 30) / 40) * 1.3;
+  }
+  if (speed <= 120) {
+    return 14.4 - ((speed - 70) / 50) * 1.5;
+  }
+  return Math.max(11.5, 12.9 - ((speed - 120) / 60) * 0.9);
+}
 
 interface MapViewProps {
   telemetry: CarTelemetry | null;
   selectedDrivePoints: DriveRoutePoint[] | null;
   mapStyleKey: string;
   followCar: boolean;
-  pitch3D: boolean;
+  orientationMode: OrientationMode;
+  onBearingChange?: (bearing: number) => void;
   onCarClick?: () => void;
+  onManualMapMove?: () => void;
   t: Translations;
 }
 
@@ -22,8 +48,10 @@ export const MapView: React.FC<MapViewProps> = ({
   selectedDrivePoints,
   mapStyleKey,
   followCar,
-  pitch3D,
+  orientationMode,
+  onBearingChange,
   onCarClick,
+  onManualMapMove,
   t,
 }) => {
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
@@ -197,21 +225,13 @@ export const MapView: React.FC<MapViewProps> = ({
     const scale = Math.max(0.65, Math.min(1.0, 0.65 + (zoom - 13) * 0.12));
 
     let glowColor = 'rgba(16, 185, 129, 0.4)';
-    let badgeBg = 'bg-emerald-500 text-slate-950';
-    let statusText = `${telem.speed || 0} km/h`;
 
     if (isCharging) {
       glowColor = 'rgba(6, 182, 212, 0.4)';
-      badgeBg = 'bg-cyan-400 text-slate-950';
-      statusText = `${telem.chargerPower || 0} kW`;
     } else if (isAsleep) {
       glowColor = 'rgba(100, 116, 139, 0.3)';
-      badgeBg = 'bg-slate-700 text-slate-200';
-      statusText = t.asleep;
     } else if (!isDriving) {
       glowColor = 'rgba(245, 158, 11, 0.3)';
-      badgeBg = 'bg-amber-400 text-slate-950';
-      statusText = t.parked;
     }
 
     el.innerHTML = `
@@ -238,14 +258,15 @@ export const MapView: React.FC<MapViewProps> = ({
           <!-- Heading Pointer Arrow -->
           <div class="absolute -top-3 w-0 h-0 border-l-[6px] border-l-transparent border-r-[6px] border-r-transparent border-b-[8px] border-b-emerald-400"></div>
         </div>
-
-        <!-- Speed / Status Floating Badge anchored directly below (0,0) -->
-        <div class="absolute top-7 left-0 transform -translate-x-1/2 px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${badgeBg} shadow-md whitespace-nowrap pointer-events-none">
-          ${statusText}
-        </div>
       </div>
     `;
-  }, [t]);
+  }, []);
+
+  const onManualMapMoveRef = useRef(onManualMapMove);
+  onManualMapMoveRef.current = onManualMapMove;
+
+  const onBearingChangeRef = useRef(onBearingChange);
+  onBearingChangeRef.current = onBearingChange;
 
   // Initialize Map
   useEffect(() => {
@@ -254,34 +275,77 @@ export const MapView: React.FC<MapViewProps> = ({
     const initialLng = telemetry?.longitude || -0.334194;
     const initialLat = telemetry?.latitude || 39.465017;
     const hasCoords = initialLng !== 0 && initialLat !== 0;
+    const isDriving = telemetry?.state === 'driving' || (telemetry?.speed !== undefined && telemetry.speed > 0);
+    const initialZoom = hasCoords ? getSpeedAdaptiveZoom(telemetry?.speed, isDriving) : 14;
+    const initialBearing = orientationMode === 'car' ? (telemetry?.heading || 0) : 0;
 
     const map = new Map({
       container: mapContainerRef.current,
       style: (MAP_STYLES[mapStyleKey] || MAP_STYLES.dark).style,
       center: hasCoords ? [initialLng, initialLat] : [-0.334194, 39.465017],
-      zoom: hasCoords ? 16 : 14,
-      pitch: pitch3D ? 55 : 0, // Defaults to 0 (2D)
-      bearing: telemetry?.heading || 0,
+      zoom: initialZoom,
+      pitch: 0,
+      bearing: initialBearing,
       attributionControl: false,
     });
 
-    map.addControl(new AttributionControl({ compact: true }), 'top-left');
+    map.addControl(new AttributionControl({ compact: true }), 'bottom-right');
+
+    const notifyBearing = () => {
+      onBearingChangeRef.current?.(map.getBearing());
+    };
 
     map.on('load', () => {
       setMapLoaded(true);
       updateSvgPath();
       renderCarMarker();
+      notifyBearing();
     });
 
     // Sync SVG path and zoom-dependent car marker with map movement
-    map.on('move', updateSvgPath);
+    map.on('move', () => {
+      updateSvgPath();
+      notifyBearing();
+    });
     map.on('zoom', () => {
       updateSvgPath();
       renderCarMarker();
     });
-    map.on('rotate', updateSvgPath);
+    map.on('rotate', () => {
+      updateSvgPath();
+      notifyBearing();
+    });
     map.on('pitch', updateSvgPath);
     map.on('resize', updateSvgPath);
+
+    // Detect user manual interaction (drag, pinch, wheel, rotate) to pause auto-follow
+    const handleUserGesture = (e?: any) => {
+      // Ignore programmatic movements where e.originalEvent is falsy
+      if (e && e.originalEvent !== undefined && !e.originalEvent) {
+        return;
+      }
+      onManualMapMoveRef.current?.();
+    };
+
+    map.on('dragstart', handleUserGesture);
+    map.on('wheel', handleUserGesture);
+    map.on('rotatestart', (e) => {
+      if (e.originalEvent) handleUserGesture();
+    });
+    map.on('pitchstart', (e) => {
+      if (e.originalEvent) handleUserGesture();
+    });
+    map.on('movestart', (e) => {
+      if (e.originalEvent) handleUserGesture();
+    });
+    map.on('zoomstart', (e) => {
+      if (e.originalEvent) handleUserGesture();
+    });
+    map.on('touchstart', (e) => {
+      if ((e.points && e.points.length > 1) || (e.originalEvent?.touches && e.originalEvent.touches.length > 1)) {
+        handleUserGesture();
+      }
+    });
 
     mapRef.current = map;
 
@@ -298,14 +362,26 @@ export const MapView: React.FC<MapViewProps> = ({
     mapRef.current.setStyle(styleObj);
   }, [mapStyleKey, mapLoaded]);
 
-  // Handle 3D Pitch toggle
+  // Handle Orientation Mode changes (rotate map around current viewport center)
+  const prevOrientationModeRef = useRef<OrientationMode>(orientationMode);
   useEffect(() => {
-    if (!mapRef.current) return;
-    mapRef.current.easeTo({
-      pitch: pitch3D ? 55 : 0,
-      duration: 800,
-    });
-  }, [pitch3D]);
+    if (!mapRef.current || !mapLoaded) return;
+    if (prevOrientationModeRef.current !== orientationMode) {
+      prevOrientationModeRef.current = orientationMode;
+      if (orientationMode === 'north') {
+        mapRef.current.easeTo({
+          bearing: 0,
+          duration: 800,
+        });
+      } else {
+        const targetBearing = telemetryRef.current?.heading ?? 0;
+        mapRef.current.easeTo({
+          bearing: targetBearing,
+          duration: 800,
+        });
+      }
+    }
+  }, [orientationMode, mapLoaded]);
 
   // Handle Vehicle Marker & Live Telemetry Updates
   useEffect(() => {
@@ -337,16 +413,25 @@ export const MapView: React.FC<MapViewProps> = ({
 
     renderCarMarker();
 
-    // Auto Follow Car (only if no historical route is currently selected)
+    // Auto Follow Car with Speed-Adaptive GPS Navigation Zoom (only if no historical route is currently selected)
     if (followCar && (!selectedDrivePoints || selectedDrivePoints.length === 0)) {
+      const isDriving = telemetry.state === 'driving' || (telemetry.speed !== undefined && telemetry.speed > 0);
+      const targetZoom = getSpeedAdaptiveZoom(telemetry.speed, isDriving);
+      const targetBearing =
+        orientationMode === 'north'
+          ? 0
+          : isDriving && telemetry.heading !== undefined
+          ? telemetry.heading
+          : mapRef.current.getBearing();
+
       mapRef.current.easeTo({
         center: lngLat,
-        bearing: telemetry.state === 'driving' ? telemetry.heading : mapRef.current.getBearing(),
-        zoom: Math.max(mapRef.current.getZoom(), 16),
+        bearing: targetBearing,
+        zoom: targetZoom,
         duration: 1000,
       });
     }
-  }, [telemetry, mapLoaded, followCar, selectedDrivePoints, onCarClick, renderCarMarker]);
+  }, [telemetry, mapLoaded, followCar, orientationMode, selectedDrivePoints, onCarClick, renderCarMarker]);
 
   return (
     <div className="relative w-full h-full min-h-screen">
