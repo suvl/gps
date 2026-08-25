@@ -9,7 +9,7 @@ A modern, mobile-first, real-time car tracking dashboard with visual design insp
 - 🗺️ **Full-Screen Electroverse-Inspired Map**:
   - Built with **MapLibre GL JS** for smooth 60fps animations.
   - Multi-theme support: **Dark**, **Light**, and **Satellite**.
-  - Dynamic 3D tilt (pitch) and heading rotation matching vehicle direction.
+  - Heading rotation matching vehicle direction.
   - Custom glowing vehicle marker with live state indicators (Driving, Charging, Parked, Asleep).
   - One-touch **Follow Car** auto-centering camera mode.
 - ⚡ **Live Real-Time Telemetry Stream**:
@@ -26,8 +26,11 @@ A modern, mobile-first, real-time car tracking dashboard with visual design insp
   - Browse past drives with start/end addresses, distance, duration, efficiency (`Wh/km`), and maximum speeds.
   - Tap any drive to draw and inspect the exact drive route path on the map.
   - Browse past charging sessions with energy added (`kWh`), starting/ending SoC, address, and cost.
-- 🔒 **PIN Lock & Brute-Force Defense**:
-  - 6-digit numeric PIN authentication configured via environment variable (`APP_PINS`).
+- 🔒 **Role-Based PIN Access & Master Portal Lock**:
+  - Two tiers of PIN authentication:
+    - **Master PINs** (`MASTER_PINS`, default: `125727`): Full portal access with ability to lock or unlock the portal for normal users via a dedicated quick control button.
+    - **Normal PINs** (`APP_PINS`, default: `123456`): Standard portal access. When the portal is locked, normal users see a minimalist "Site is locked, ask to unlock" screen.
+  - Real-time lock/unlock state synchronization across active sessions via SSE.
   - Enforces CAPTCHA challenge after **3 failed login attempts**.
   - Supports Cloudflare Turnstile, hCaptcha, and **built-in zero-dependency self-hosted SVG CAPTCHA challenge** (works 100% offline).
 

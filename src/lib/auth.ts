@@ -54,8 +54,48 @@ export function resetFailedAttempts(ip: string): void {
   failedAttemptsMap.delete(ip);
 }
 
-// Accepts any PIN of length >= 4 (supports 4, 5, 6, 8+ digits)
-export function getConfiguredPins(): string[] {
+export type UserRole = 'master' | 'normal';
+
+export interface SessionPayload {
+  role: UserRole;
+  pinMasked: string;
+}
+
+// In-memory portal lock state (defaults to true / locked on startup)
+let portalLocked = true;
+const portalLockListeners = new Set<(locked: boolean) => void>();
+
+export function getPortalLocked(): boolean {
+  return portalLocked;
+}
+
+export function setPortalLocked(locked: boolean): void {
+  portalLocked = locked;
+  for (const listener of portalLockListeners) {
+    try {
+      listener(locked);
+    } catch (e) {
+      console.error('Error notifying lock listener:', e);
+    }
+  }
+}
+
+export function subscribeToPortalLock(listener: (locked: boolean) => void): () => void {
+  portalLockListeners.add(listener);
+  return () => {
+    portalLockListeners.delete(listener);
+  };
+}
+
+export function getMasterPins(): string[] {
+  const raw = process.env.MASTER_PINS || '125727';
+  return raw
+    .split(',')
+    .map((p) => p.trim())
+    .filter((p) => p.length >= 4 && /^\d+$/.test(p));
+}
+
+export function getNormalPins(): string[] {
   const raw = process.env.APP_PINS || '123456';
   return raw
     .split(',')
@@ -63,15 +103,25 @@ export function getConfiguredPins(): string[] {
     .filter((p) => p.length >= 4 && /^\d+$/.test(p));
 }
 
-export function isValidPin(pin: string): boolean {
-  if (!pin || pin.length < 4) return false;
-  const pins = getConfiguredPins();
-  return pins.includes(pin);
+export function getPinRole(pin: string): UserRole | null {
+  if (!pin || pin.length < 4) return null;
+  const masterPins = getMasterPins();
+  if (masterPins.includes(pin)) return 'master';
+  const normalPins = getNormalPins();
+  if (normalPins.includes(pin)) return 'normal';
+  return null;
 }
 
-export async function createSessionToken(pin: string): Promise<string> {
+export function isValidPin(pin: string): boolean {
+  return getPinRole(pin) !== null;
+}
+
+export async function createSessionToken(pin: string, role: UserRole): Promise<string> {
   const maskLength = Math.max(2, pin.length - 2);
-  return await new SignJWT({ pinMasked: `${pin.slice(0, 2)}${'*'.repeat(maskLength)}` })
+  return await new SignJWT({ 
+    role,
+    pinMasked: `${pin.slice(0, 2)}${'*'.repeat(maskLength)}` 
+  })
     .setProtectedHeader({ alg: 'HS256' })
     .setIssuedAt()
     .setExpirationTime('30d')
@@ -79,20 +129,39 @@ export async function createSessionToken(pin: string): Promise<string> {
 }
 
 export async function verifySessionToken(token: string): Promise<boolean> {
-  if (!token) return false;
+  const session = await getSessionPayload(token);
+  return session !== null;
+}
+
+export async function getSessionPayload(token?: string): Promise<SessionPayload | null> {
+  if (!token) return null;
   try {
     const { payload } = await jwtVerify(token, SESSION_SECRET);
-    return !!payload;
+    if (!payload) return null;
+    const role: UserRole = payload.role === 'master' ? 'master' : 'normal';
+    return {
+      role,
+      pinMasked: (payload.pinMasked as string) || '****',
+    };
   } catch {
-    return false;
+    return null;
   }
 }
 
-export async function isAuthenticated(): Promise<boolean> {
+export async function getCurrentSession(): Promise<SessionPayload | null> {
   const cookieStore = await cookies();
   const token = cookieStore.get(AUTH_COOKIE_NAME)?.value;
-  if (!token) return false;
-  return await verifySessionToken(token);
+  return await getSessionPayload(token);
+}
+
+export async function isAuthenticated(): Promise<boolean> {
+  const session = await getCurrentSession();
+  return session !== null;
+}
+
+export async function isMasterUser(): Promise<boolean> {
+  const session = await getCurrentSession();
+  return session?.role === 'master';
 }
 
 export { AUTH_COOKIE_NAME };

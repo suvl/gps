@@ -194,6 +194,10 @@ export async function getRecentDrives(carId?: number, limit = 20): Promise<Drive
       const endAddr = r.end_road && r.end_city ? `${r.end_road}, ${r.end_city}` : (r.end_full_address || 'In Progress / Unknown');
       
       const distance = parseFloat(r.distance) || 0;
+      const duration = r.duration_min || 0;
+      const speedMax = r.speed_max ? Math.round(r.speed_max) : 0;
+      const calculatedAvg = (distance > 0 && duration > 0) ? Math.round((distance / duration) * 60) : null;
+      const speedAvg = calculatedAvg !== null && speedMax > 0 ? Math.min(speedMax, calculatedAvg) : calculatedAvg;
       const startRange = parseFloat(r.start_ideal_range_km) || 0;
       const endRange = parseFloat(r.end_ideal_range_km) || 0;
       const rangeUsed = Math.max(0, startRange - endRange);
@@ -203,9 +207,10 @@ export async function getRecentDrives(carId?: number, limit = 20): Promise<Drive
         id: r.id,
         startDate: new Date(r.start_date).toISOString(),
         endDate: r.end_date ? new Date(r.end_date).toISOString() : null,
-        durationMin: r.duration_min || 0,
+        durationMin: duration,
         distanceKm: Math.round(distance * 10) / 10,
-        speedMax: r.speed_max ? Math.round(r.speed_max) : 0,
+        speedMax: speedMax,
+        speedAvg: speedAvg,
         powerMax: r.power_max ? Math.round(r.power_max) : 0,
         powerMin: r.power_min ? Math.round(r.power_min) : 0,
         startAddress: startAddr,

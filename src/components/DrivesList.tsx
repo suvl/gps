@@ -81,19 +81,27 @@ export const DrivesList: React.FC<DrivesListProps> = ({
             </div>
 
             {/* Metrics Chips */}
-            <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 pt-2 border-t border-[var(--card-sub-border)]">
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 text-[11px] text-slate-500 dark:text-slate-400 pt-2 border-t border-[var(--card-sub-border)]">
               <span className="flex items-center gap-1">
-                <Clock className="w-3.5 h-3.5 text-slate-400" />
-                {drive.durationMin} {t.mins}
+                <Clock className="w-3.5 h-3.5 text-slate-400 flex-shrink-0" />
+                <span>{drive.durationMin} {t.mins}</span>
               </span>
               <span className="flex items-center gap-1">
-                <Gauge className="w-3.5 h-3.5 text-slate-400" />
-                {t.max} {drive.speedMax} km/h
+                <Gauge className="w-3.5 h-3.5 text-slate-400 flex-shrink-0" />
+                {drive.speedAvg !== null && drive.speedAvg !== undefined ? (
+                  <span>
+                    {t.avg} <span className="font-bold text-[var(--text-primary)]">{drive.speedAvg}</span> / {t.max} <span className="font-bold text-[var(--text-primary)]">{drive.speedMax}</span> km/h
+                  </span>
+                ) : (
+                  <span>
+                    {t.max} <span className="font-bold text-[var(--text-primary)]">{drive.speedMax}</span> km/h
+                  </span>
+                )}
               </span>
               {drive.efficiencyWhPerKm && (
                 <span className="flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-medium">
-                  <Zap className="w-3.5 h-3.5" />
-                  {drive.efficiencyWhPerKm} Wh/km
+                  <Zap className="w-3.5 h-3.5 flex-shrink-0" />
+                  <span>{drive.efficiencyWhPerKm} Wh/km</span>
                 </span>
               )}
             </div>

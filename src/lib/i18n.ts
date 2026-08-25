@@ -29,7 +29,9 @@ export interface Translations {
   // Map & Controls
   followCar: string;
   recenter: string;
-  toggle3d: string;
+  orientNorth: string;
+  orientVehicle: string;
+  orientationMode: string;
   mapStyle: string;
   themeAuto: string;
   themeDark: string;
@@ -83,6 +85,21 @@ export interface Translations {
   odometer: string;
   since: string;
 
+  // Live Viewers Widget
+  live: string;
+  watching: string;
+  watchingNow: string;
+  liveViewers: string;
+  activeConnections: string;
+  liveStreamingExplanation: string;
+
+  // Master & Portal Lock
+  siteLockedMessage: string;
+  portalLockedTooltip: string;
+  portalUnlockedTooltip: string;
+  lockPortal: string;
+  unlockPortal: string;
+
   // Tabs & Lists
   cockpit: string;
   drives: string;
@@ -91,6 +108,7 @@ export interface Translations {
   noCharges: string;
   mins: string;
   max: string;
+  avg: string;
   addedKwh: string;
   addedKm: string;
   loadingHistory: string;
@@ -114,6 +132,13 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     incorrectPin: 'Código PIN incorreto.',
     connectionError: 'Erro de ligação ao servidor.',
 
+    // Master & Portal Lock
+    siteLockedMessage: 'O site está bloqueado, peça para desbloquear.',
+    portalLockedTooltip: 'Portal bloqueado para utilizadores normais. Clique para desbloquear.',
+    portalUnlockedTooltip: 'Portal desbloqueado. Clique para bloquear.',
+    lockPortal: 'Bloquear Portal',
+    unlockPortal: 'Desbloquear Portal',
+
     // States
     driving: 'A Conduzir',
     charging: 'A Carregar',
@@ -127,7 +152,9 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     // Map & Controls
     followCar: 'Seguir Carro',
     recenter: 'Recentrar',
-    toggle3d: 'Vista 2D / 3D',
+    orientNorth: 'Orientar a Norte',
+    orientVehicle: 'Orientar ao Veículo',
+    orientationMode: 'Orientação do Mapa',
     mapStyle: 'Estilo do Mapa',
     themeAuto: 'Auto (Sistema)',
     themeDark: 'Tema Escuro',
@@ -181,6 +208,14 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     odometer: 'Odómetro',
     since: 'Desde',
 
+    // Live Viewers Widget
+    live: 'DIRETO',
+    watching: 'a ver',
+    watchingNow: 'a ver agora',
+    liveViewers: 'Espetadores em Direto',
+    activeConnections: 'ligações ativas',
+    liveStreamingExplanation: 'Transmissão em tempo real ligada a esta viatura.',
+
     // Tabs & Lists
     cockpit: 'Painel',
     drives: 'Viagens',
@@ -189,6 +224,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     noCharges: 'Nenhum carregamento recente registado.',
     mins: 'min',
     max: 'máx',
+    avg: 'méd',
     addedKwh: 'adicionados',
     addedKm: 'km adicionados',
     loadingHistory: 'A carregar histórico...',
@@ -211,6 +247,13 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     incorrectPin: 'Incorrect PIN code.',
     connectionError: 'Connection error. Please try again.',
 
+    // Master & Portal Lock
+    siteLockedMessage: 'Site is locked, ask to unlock.',
+    portalLockedTooltip: 'Portal is locked for normal users. Click to unlock.',
+    portalUnlockedTooltip: 'Portal is unlocked. Click to lock.',
+    lockPortal: 'Lock Portal',
+    unlockPortal: 'Unlock Portal',
+
     // States
     driving: 'Driving',
     charging: 'Charging',
@@ -224,7 +267,9 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     // Map & Controls
     followCar: 'Follow Car',
     recenter: 'Recenter',
-    toggle3d: '2D / 3D View',
+    orientNorth: 'Orient North (North-Up)',
+    orientVehicle: 'Orient to Vehicle (Heading-Up)',
+    orientationMode: 'Map Orientation',
     mapStyle: 'Map Style',
     themeAuto: 'Auto (System)',
     themeDark: 'Dark Theme',
@@ -278,6 +323,14 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     odometer: 'Odometer',
     since: 'Since',
 
+    // Live Viewers Widget
+    live: 'LIVE',
+    watching: 'watching',
+    watchingNow: 'watching now',
+    liveViewers: 'Live Viewers',
+    activeConnections: 'active connections',
+    liveStreamingExplanation: 'Real-time telemetry stream connected to this vehicle.',
+
     // Tabs & Lists
     cockpit: 'Cockpit',
     drives: 'Drives',
@@ -286,6 +339,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     noCharges: 'No recent charging sessions found.',
     mins: 'mins',
     max: 'max',
+    avg: 'avg',
     addedKwh: 'added',
     addedKm: 'km added',
     loadingHistory: 'Loading history...',
